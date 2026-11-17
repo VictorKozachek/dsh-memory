@@ -18,6 +18,7 @@ import {
   INJECT_MESSAGE_CHARS,
   INJECT_TOKEN_BUDGET,
   buildMemoryBlock,
+  buildMemoryBlockAsync,
   formatMemoryLine,
   injectionEnabled,
 } from '../lib/inject.js'
@@ -210,4 +211,69 @@ test('инъекция ищет по любому слову сообщения 
   const result = buildMemoryBlock(store, 'Как устроена память проекта и зачем нужен каскад?', { env: {} })
   assert.ok(result.block, 'частичное совпадение слов не должно давать пустой блок')
   assert.match(result.block, /^\[memory\] /)
+})
+
+test('async-инъекция: бюджет 500 мс, висящий канал не держит ход', async (t) => {
+  const store = tempStore(t)
+  addEntry(store)
+  let receivedSignal
+  const hanging = {
+    name: 'hang',
+    search({ signal } = {}) {
+      receivedSignal = signal
+      return new Promise(() => {}) // провайдер/канал никогда не отвечает
+    },
+  }
+  const started = performance.now()
+  const result = await buildMemoryBlockAsync(store, 'каскад', {
+    env: {},
+    channels: [hanging],
+    budgetMs: 50,
+  })
+  const elapsed = performance.now() - started
+  assert.equal(result.block, null)
+  assert.match(result.error, /не уложилась/u)
+  assert.ok(elapsed < 250, `инъекция ждала ${elapsed.toFixed(0)} мс`)
+  assert.equal(receivedSignal, undefined)
+})
+
+test('async-инъекция: AbortSignal прерывает канал и не оставляет таймер', async (t) => {
+  const store = tempStore(t)
+  addEntry(store)
+  const controller = new AbortController()
+  let receivedSignal
+  const channel = {
+    name: 'abortable',
+    search({ signal } = {}) {
+      receivedSignal = signal
+      return new Promise((resolve) => {
+        signal?.addEventListener('abort', () => resolve([]), { once: true })
+      })
+    },
+  }
+  const timersBefore = typeof process.getActiveResourcesInfo === 'function'
+    ? process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length
+    : 0
+  const started = performance.now()
+  const pending = buildMemoryBlockAsync(store, 'каскад', {
+    env: {},
+    channels: [channel],
+    budgetMs: 5_000,
+    signal: controller.signal,
+  })
+  setTimeout(() => controller.abort(), 20)
+  const result = await pending
+  const elapsed = performance.now() - started
+  assert.equal(receivedSignal, controller.signal)
+  assert.equal(result.block, null)
+  assert.match(result.error, /прервана/u)
+  assert.ok(elapsed < 200, `отмена ждала ${elapsed.toFixed(0)} мс`)
+  await new Promise((resolve) => setImmediate(resolve))
+  if (typeof process.getActiveResourcesInfo === 'function') {
+    const timersAfter = process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length
+    assert.ok(timersAfter <= timersBefore, `после отмены остались таймеры: ${timersBefore} → ${timersAfter}`)
+  }
+  // После завершения повторный вызов не натыкается на оставшийся таймер/слушатель.
+  const again = await buildMemoryBlockAsync(store, 'каскад', { env: {}, signal: undefined })
+  assert.ok(again)
 })

@@ -56,7 +56,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
   assert.deepEqual(warnings, [])
   assert.equal(config.namespace, 'auto')
   assert.equal(config.db_path, '~/.dsh/memory')
-  assert.deepEqual(config.inject, { enabled: true, top_k: 3, token_budget: 600 })
+  assert.deepEqual(config.inject, { enabled: true, top_k: 3, token_budget: 600, budget_ms: 500 })
   assert.deepEqual(config.search, { default_status: 'verified', snippet_chars: 300, synonyms: true })
   assert.deepEqual(config.index, {
     include: ['**/*.md'],
@@ -98,7 +98,7 @@ test('конфиг ряда накладывается поверх дефолт
   const { config, warnings } = resolveConfig({
     namespace: 'project-x',
     db_path: '/tmp/memory',
-    inject: { top_k: 5 },
+    inject: { top_k: 5, budget_ms: 450 },
     search: { snippet_chars: 120 },
     index: { include: ['docs/**/*.md', 'README.md'], autoindex: false },
     embeddings: { enabled: true, model: 'text-embedding-3-small' },
@@ -115,6 +115,7 @@ test('конфиг ряда накладывается поверх дефолт
   assert.equal(config.inject.top_k, 5)
   assert.equal(config.inject.enabled, true)
   assert.equal(config.inject.token_budget, 600)
+  assert.equal(config.inject.budget_ms, 450)
   assert.equal(config.search.snippet_chars, 120)
   assert.equal(config.search.default_status, 'verified')
   assert.deepEqual(config.index.include, ['docs/**/*.md', 'README.md'])
@@ -156,7 +157,7 @@ test('каждое невалидное поле заменяется дефол
   const { config, warnings } = resolveConfig({
     namespace: 7,
     db_path: '',
-    inject: { enabled: 'yes', top_k: 0, token_budget: 1.5 },
+    inject: { enabled: 'yes', top_k: 0, token_budget: 1.5, budget_ms: -1 },
     search: { default_status: 'stale', snippet_chars: -1, synonyms: 'yes' },
     index: { include: 'README.md', exclude: [1], max_chunk_tokens: '800', autoindex: 'yes' },
     embeddings: 'off',
@@ -173,6 +174,7 @@ test('каждое невалидное поле заменяется дефол
     'inject.enabled',
     'inject.top_k',
     'inject.token_budget',
+    'inject.budget_ms',
     'search.default_status',
     'search.snippet_chars',
     'search.synonyms',

@@ -345,3 +345,32 @@ test('storeFor из apply: хук использует общий store и не 
   hook.close()
   assert.ok(shared.countEntries() > 0, 'внешний store не должен закрываться хуком')
 })
+
+test('ход с висящим каналом: бюджет inject.budget_ms, ход не ждёт провайдера', async (t) => {
+  const dbDir = tempDir(t)
+  seedStore(dbDir, 'demo', [{}])
+  const ctx = mockContext()
+  const hook = registerMemoryInjection(ctx, {
+    config: {
+      db_path: dbDir,
+      namespace: 'demo',
+      inject: { enabled: true, top_k: 3, token_budget: 600, budget_ms: 50 },
+      search: { snippet_chars: 300 },
+    },
+    env: {},
+    channels: [{ name: 'hang', search: () => new Promise(() => {}) }],
+  })
+  t.after(() => hook?.close())
+  const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
+  const started = performance.now()
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const elapsed = performance.now() - started
+  assert.equal(decision.messages.length, 0)
+  assert.ok(elapsed < 300, `ход ждал ${elapsed.toFixed(0)} мс`)
+})
