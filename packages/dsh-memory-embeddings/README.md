@@ -106,8 +106,9 @@ DSH_MEMORY_ONNX_HOME (вне app.asar/плагина); веса заранее �
 
 ## Ограничения этой версии
 
-- Модель и кэш не входят в npm-пакет; `@xenova/transformers` — optional
-  dependency. Первая загрузка требует сети и явного `allow_download:true`.
+- Модель и кэш не входят в npm-пакет; `@xenova/transformers` не является
+  зависимостью пакета — только явный `DSH_MEMORY_ONNX_HOME`. Веса готовятся
+  заранее через `doctor --download` (CLI), на пути хода загрузка запрещена.
 - Для локального провайдера канал синхронный; для API/Ollama — асинхронный:
   `searchMemoryAsync`/`buildMemoryBlockAsync` (hook хода) досчитывают векторы,
   считают embedding запроса и добавляют косинус к RRF. Синхронный

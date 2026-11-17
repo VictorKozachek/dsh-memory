@@ -7,7 +7,8 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openStore } from '../lib/store.js'
@@ -231,4 +232,17 @@ test('DSH_MEMORY_ONNX_DOWNLOAD=1 в env не включает download на пу
   })
   t.after(() => provider.close())
   await assert.rejects(() => provider.embed(['кот']), /не найдена.*doctor\/CLI/u)
+})
+
+
+test('установленный bin dsh-memory-embeddings: --help и --download работают', async (t) => {
+  const home = makeHome(t)
+  const cacheDir = tempDir(t)
+  const binDir = tempDir(t)
+  const bin = join(binDir, 'dsh-memory-embeddings')
+  symlinkSync(join(process.cwd(), 'packages/dsh-memory-embeddings/bin/doctor.js'), bin)
+  const help = execFileSync(bin, ['--help'], { encoding: 'utf8' })
+  assert.match(help, /--config/u)
+  const output = execFileSync(bin, ['--download', '--onnx-home', home, '--cache', cacheDir], { encoding: 'utf8' })
+  assert.match(output, /скачана/u)
 })

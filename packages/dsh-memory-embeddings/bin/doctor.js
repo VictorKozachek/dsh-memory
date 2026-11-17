@@ -9,7 +9,8 @@
  * @module dsh-memory-embeddings/bin/doctor
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 import { resolveConfig } from '../lib/config.js'
 import { doctorReport } from '../lib/doctor.js'
@@ -136,7 +137,16 @@ export async function downloadCommand(argv = [], env = process.env) {
   }
 }
 
-if (process.argv[1] !== undefined && process.argv[1].endsWith('doctor.js')) {
+function invokedAsBin() {
+  if (process.argv[1] === undefined) return false
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (invokedAsBin()) {
   if (process.argv.includes('--download')) {
     const { code, lines } = await downloadCommand(process.argv.slice(2), process.env)
     console.log(lines.join('\n'))
