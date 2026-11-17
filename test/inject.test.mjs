@@ -217,11 +217,13 @@ test('async-инъекция: бюджет 500 мс, висящий канал �
   const store = tempStore(t)
   addEntry(store)
   let receivedSignal
+  let sawAbort = false
   const hanging = {
     name: 'hang',
     search({ signal } = {}) {
       receivedSignal = signal
-      return new Promise(() => {}) // провайдер/канал никогда не отвечает
+      signal?.addEventListener('abort', () => { sawAbort = true }, { once: true })
+      return new Promise(() => {}) // канал не отвечает, но обязан увидеть abort бюджета
     },
   }
   const started = performance.now()
@@ -234,7 +236,8 @@ test('async-инъекция: бюджет 500 мс, висящий канал �
   assert.equal(result.block, null)
   assert.match(result.error, /не уложилась/u)
   assert.ok(elapsed < 250, `инъекция ждала ${elapsed.toFixed(0)} мс`)
-  assert.equal(receivedSignal, undefined)
+  assert.ok(receivedSignal, 'внутренний signal должен дойти до канала')
+  assert.equal(sawAbort, true, 'timeout должен прервать underlying-канал')
 })
 
 test('async-инъекция: AbortSignal прерывает канал и не оставляет таймер', async (t) => {
@@ -264,7 +267,8 @@ test('async-инъекция: AbortSignal прерывает канал и не 
   setTimeout(() => controller.abort(), 20)
   const result = await pending
   const elapsed = performance.now() - started
-  assert.equal(receivedSignal, controller.signal)
+  assert.ok(receivedSignal, 'внутренний signal должен дойти до канала')
+  assert.equal(receivedSignal.aborted, true)
   assert.equal(result.block, null)
   assert.match(result.error, /прервана/u)
   assert.ok(elapsed < 200, `отмена ждала ${elapsed.toFixed(0)} мс`)
