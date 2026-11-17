@@ -12,7 +12,8 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { SCHEMA_VERSION, databaseFile, entryHash, openStore } from '../lib/store.js'
+import { SCHEMA_VERSION, WORKER_BUSY_TIMEOUT_MS, databaseFile, entryHash, openStore } from '../lib/store.js'
+import { stemText } from '../lib/stemmer.js'
 
 /** Временный каталог на тест; удаляется после него. */
 function tempDir(t) {
@@ -228,4 +229,51 @@ test('openStore создаёт каталог БД, даже если его н�
   assert.equal(store.file, join(nested, 'ws.db'))
   assert.ok(existsSync(nested))
   assert.ok(existsSync(store.file))
+})
+
+test('backfill открытия: 10k застеммленных строк не сканируются/stem-ятся, <100 мс', (t) => {
+  const dir = tempDir(t)
+  const store = openStore({ dbPath: dir, namespace: 'demo', now: () => 1_000 })
+  const insert = store.database.prepare(`
+    INSERT INTO entries (namespace, kind, title, text, title_lex, text_lex, status, confidence, created_at, updated_at, hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `)
+  const title = 'Индексатор обходит файлы'
+  const titleLex = stemText(title)
+  const text = 'Индексатор обходит файлы проекта и сохраняет память'
+  const textLex = stemText(text)
+  store.database.exec('BEGIN')
+  for (let index = 0; index < 10_000; index += 1) {
+    insert.run('demo', 'doc', title, `${text} ${index}`, titleLex, textLex, 'verified', 1, 1, 1, `hash-${index}`)
+  }
+  store.database.exec('COMMIT')
+  store.close()
+
+  const firstStart = performance.now()
+  const reopened = openStore({ dbPath: dir, namespace: 'demo', now: () => 1_000 })
+  const firstMs = performance.now() - firstStart
+  t.after(() => reopened.close())
+  assert.ok(firstMs < 100, `первое открытие ${firstMs.toFixed(1)} мс ≥ 100`)
+  const secondStart = performance.now()
+  const again = openStore({ dbPath: dir, namespace: 'demo', now: () => 1_000 })
+  const secondMs = performance.now() - secondStart
+  again.close()
+  assert.ok(secondMs < 100, `повторное открытие ${secondMs.toFixed(1)} мс ≥ 100`)
+  assert.equal(reopened.database.prepare('SELECT count(*) AS count FROM entries').get().count, 10_000)
+})
+
+test('busy_timeout host=250мс, worker=5000мс; BUSY метрика пропускается быстро', (t) => {
+  assert.equal(WORKER_BUSY_TIMEOUT_MS, 5_000)
+  const dir = tempDir(t)
+  const holder = openStore({ dbPath: dir, namespace: 'demo' })
+  const writer = openStore({ dbPath: dir, namespace: 'demo' })
+  t.after(() => { try { holder.close() } catch {} ; try { writer.close() } catch {} })
+  assert.equal(Number(writer.database.prepare('PRAGMA busy_timeout').get().timeout), 250)
+  holder.database.exec('BEGIN IMMEDIATE')
+  const started = performance.now()
+  const recorded = writer.recordMetric('search', { hits: 0 })
+  const elapsed = performance.now() - started
+  holder.database.exec('ROLLBACK')
+  assert.equal(recorded, false)
+  assert.ok(elapsed < 1_000, `запись метрики ждала ${elapsed.toFixed(0)} мс`)
 })

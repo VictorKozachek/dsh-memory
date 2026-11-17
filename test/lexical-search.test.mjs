@@ -143,7 +143,7 @@ test('backfill лексических колонок при открытии: с
     INSERT INTO entries (namespace, kind, title, text, status, confidence, created_at, updated_at, hash)
     VALUES ('demo', 'doc', 'Индексатор', 'Индексатор обходит файлы', 'verified', 1, 1, 1, 'legacy-hash')
   `).run()
-  assert.equal(store.database.prepare("SELECT title_lex FROM entries WHERE hash = 'legacy-hash'").get().title_lex, '')
+  assert.equal(store.database.prepare("SELECT title_lex FROM entries WHERE hash = 'legacy-hash'").get().title_lex, null)
   store.close()
 
   const reopened = openStore({ dbPath: dir, namespace: 'demo' })
