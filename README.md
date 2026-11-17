@@ -46,11 +46,12 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 - планируется позже (вне фазы 0): `dsh-memory doctor` (путь БД, namespace,
   файлы/чанки, отсеянные секреты) и `dsh-memory index --dry-run`;
 - векторы в основной пакет не входят: отдельный
-  `@vkozachek/dsh-memory-embeddings` включает локальный RAG по умолчанию
-  (multilingual-e5-small, веса скачиваются в `~/.dsh/memory/models` при первом
-  использовании), облачные провайдеры — опция; дизайн и границы доверия —
-  [docs/embeddings-design.md](docs/embeddings-design.md), приёмка локального
-  RAG — [docs/benchmark-local-rag.md](docs/benchmark-local-rag.md).
+  `@vkozachek/dsh-memory-embeddings` включает локальный RAG по умолчанию при
+  явном `DSH_MEMORY_ONNX_HOME` с `@xenova/transformers` (вне app.asar/плагина);
+  модель считается в worker, веса заранее в кэше (`~/.dsh/memory/models`),
+  скачивание — CLI/doctor, не на пути хода. Облачные провайдеры — опция; дизайн
+  и границы доверия — [docs/embeddings-design.md](docs/embeddings-design.md),
+  приёмка локального RAG — [docs/benchmark-local-rag.md](docs/benchmark-local-rag.md).
 
 ### Первый запрос
 

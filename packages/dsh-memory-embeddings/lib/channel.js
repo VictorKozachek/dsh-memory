@@ -94,6 +94,10 @@ export function createAsyncChannel({
   return {
     name: 'embeddings',
     weight,
+    /** Закрыть worker провайдера при выгрузке/тесте. */
+    close() {
+      provider.close?.()
+    },
     /**
      * Событие `memory/entries-changed`: помечаем известные store как грязные,
      * чтобы следующий поиск досчитал только новые/изменённые записи.

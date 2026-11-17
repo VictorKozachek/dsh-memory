@@ -51,11 +51,11 @@ export function createProvider(config, { env = process.env, fetchImpl, log = () 
       return createLocalProvider({ model: config.model })
     case 'local-onnx': {
       const availability = checkLocalOnnxAvailability({
+        home: env.DSH_MEMORY_ONNX_HOME ?? '',
         model: config.model,
         model_path: config.model_path,
         allow_download: config.allow_download,
         cache_dir: config.cache_dir,
-        env,
       })
       if (!availability.ok) throw new Error(`dsh-memory-embeddings: local-onnx недоступен (${availability.reason}); используется FTS5`)
       return createLocalOnnxProvider({
@@ -63,6 +63,7 @@ export function createProvider(config, { env = process.env, fetchImpl, log = () 
         model_path: config.model_path,
         allow_download: config.allow_download,
         cache_dir: config.cache_dir,
+        home: env.DSH_MEMORY_ONNX_HOME ?? '',
         env,
         log,
       })

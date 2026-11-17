@@ -1,5 +1,5 @@
 /**
- * Бенчмарк локального RAG (задача 034): FTS5 vs гибрид с локальной ONNX-моделью
+ * Бенчмарк локального RAG (задачи 034/037): FTS5 vs гибрид с локальной ONNX-моделью
  * `Xenova/multilingual-e5-small` на реальном корпусе.
  *
  * Одна команда: `node scripts/local-rag-benchmark.mjs --report docs/benchmark-local-rag.md`.
@@ -35,6 +35,7 @@ function parseArgs(argv) {
     workspace: ROOT,
     questions: resolve(ROOT, 'bench', 'questions', 'real.json'),
     cache: process.env.DSH_MEMORY_MODELS ?? '/tmp/dsh-memory-models',
+    onnxHome: process.env.DSH_MEMORY_ONNX_HOME ?? '',
     report: resolve(ROOT, 'docs', 'benchmark-local-rag.md'),
   }
   for (let index = 0; index < argv.length; index += 1) {
@@ -42,9 +43,10 @@ function parseArgs(argv) {
     if (value === '--workspace') options.workspace = resolve(argv[++index])
     else if (value === '--questions') options.questions = resolve(argv[++index])
     else if (value === '--cache') options.cache = resolve(argv[++index])
+    else if (value === '--onnx-home') options.onnxHome = resolve(argv[++index])
     else if (value === '--report') options.report = resolve(argv[++index])
     else if (value === '--help' || value === '-h') {
-      console.log('node scripts/local-rag-benchmark.mjs [--workspace <путь>] [--questions <файл>] [--cache <каталог>] [--report <файл>]')
+      console.log('node scripts/local-rag-benchmark.mjs [--workspace <путь>] [--questions <файл>] [--cache <каталог>] [--onnx-home <каталог>] [--report <файл>]')
       process.exit(0)
     } else throw new Error(`неизвестный аргумент ${value}`)
   }
@@ -70,13 +72,14 @@ function renderReport({ fts, hybrid, cacheBytes, model, workspace, questionsFile
   const targetLatency = hybrid.latencyMsP95 <= 50
   return `# Локальный RAG: FTS5 vs ${model}
 
-Отчёт задачи 034. Реальный корпус: \`${workspace}\`, 20 вопросов
+Отчёт задачи 034/037. Реальный корпус: \`${workspace}\`, 20 вопросов
 (\`${questionsFile}\`), локальная модель
-\`${model}\` (ONNX/WASM через \`@xenova/transformers\`), вес векторного канала 0.1
-(выбран на приёмке: 0.5 снижал hit-rate 85→80; 0.1 сохраняет паритет), кэш
-${megabytes(cacheBytes)}. Скачано ${backfill.embedded} векторов
-(ошибок ${backfill.failed}). Модель и кэш не входят в npm-пакет; первая загрузка
-требует сети, дальше работа офлайн.
+\`${model}\`: host не импортирует ONNX/натив, модель считается в worker-потоке
+из явного DSH_MEMORY_ONNX_HOME; вес векторного канала 0.1 (выбран на приёмке:
+0.5 снижал hit-rate 85→80; 0.1 сохраняет паритет), кэш ${megabytes(cacheBytes)}.
+Векторов: ${backfill.embedded} (ошибок ${backfill.failed}). Веса заранее лежат в
+кэше; на пути хода загрузка запрещена (только CLI/doctor), поэтому ход сразу
+работает офлайн.
 
 | Метрика | FTS5 | FTS5 + локальные векторы |
 |---|---:|---:|
@@ -97,8 +100,10 @@ ${megabytes(cacheBytes)}. Скачано ${backfill.embedded} векторов
   ${targetLatency ? '≤ 50 мс — цель выполнена.' : '> 50 мс — цель не выполнена; зафиксировано измеренное значение и решение: оставить локальный RAG опциональным/улучшать батчинг/кэш, пока p95 не уложится в 50 мс.'}
 - **Дефолт:** локальный RAG включён по умолчанию (spec 004), но при недоступной
   модели/сети приложение откатывается на FTS5; облачные провайдеры — опция.
-- Первая загрузка модели ~100 МБ; кэш хранится вне npm-пакета; повторный запуск
-  работает офлайн.
+- Веса ~100 МБ скачиваются вне хода (CLI/doctor) в явный кэш; кэш не входит в
+  npm-пакет, повторный запуск работает офлайн.
+- На пути хода при отсутствии кэша/рантайма — warn и FTS5; worker crash/timeout
+  не роняет host.
 
 ## Чистый профиль
 
@@ -111,15 +116,15 @@ model=Xenova/multilingual-e5-small; createProvider + embed на скачанно
 ## Облако, NO_NETWORK и установка
 
 - Дефолт опционального пакета — локальный RAG (enabled:true, provider:local-onnx,
-  model:Xenova/multilingual-e5-small, allow_download:true,
-  cache_dir:~/.dsh/memory/models); установка основного пакета и пакета
-  эмбеддингов не требует настроек.
+  model:Xenova/multilingual-e5-small, cache_dir:~/.dsh/memory/models), но нужен
+  явный DSH_MEMORY_ONNX_HOME с установленным @xenova/transformers; без него
+  FTS5. Веса — только из кэша на пути хода.
 - Облачные openai-compatible/ollama — опция; при DSH_MEMORY_NO_NETWORK=1
   скачивание и облачный egress запрещены, уже скачанная модель работает
-  офлайн (тесты 032/033: download/refusal/cached/doctor).
-- Если модель/зависимость/сеть недоступны, apply откатывается на FTS5 с
+  офлайн (тесты 032/033/037: worker/preflight/refusal/cached/doctor).
+- Если модель/рантайм/сеть недоступны, apply откатывается на FTS5 с
   предупреждением; ход не падает. Кэш модели не входит в npm-пакет,
-  @xenova/transformers — optional dependency.
+  @xenova/transformers не является зависимостью пакета: только явный home.
 
 ## Калибровка веса (риск)
 
@@ -130,13 +135,13 @@ hit-rate был 85→80. Это **измеренное решение, но бе
 
 ## Воспроизведение
 
-Требования чистого чекаута: Node ≥ 22.13, сеть для первой загрузки весов,
-опциональная зависимость @xenova/transformers (ставится как optional
-dependency пакета эмбеддингов; в checkout без установки — команда ниже).
+Требования чистого чекаута: Node ≥ 22.13 и явный ONNX-рантайм в
+DSH_MEMORY_ONNX_HOME (путь внутри app.asar/плагина отвергается); веса модели
+должны быть заранее в --cache (скачивание на пути хода запрещено).
 
 \`\`\`bash
-npm install --no-save @xenova/transformers@2.17.2
-node scripts/local-rag-benchmark.mjs --cache /tmp/dsh-memory-models --report docs/benchmark-local-rag.md
+npm install --prefix ~/dsh-onnx-runtime @xenova/transformers@2.17.2
+DSH_MEMORY_ONNX_HOME=~/dsh-onnx-runtime node scripts/local-rag-benchmark.mjs --cache /tmp/dsh-memory-models --report docs/benchmark-local-rag.md
 \`\`\`
 `
 }
@@ -144,17 +149,16 @@ node scripts/local-rag-benchmark.mjs --cache /tmp/dsh-memory-models --report doc
 /** Выполнить. */
 async function main() {
   const options = parseArgs(process.argv.slice(2))
-  try {
-    await import('@xenova/transformers')
-  } catch {
-    throw new Error('нужен @xenova/transformers: npm install --no-save @xenova/transformers@2.17.2')
+  if (options.onnxHome === '') {
+    throw new Error('нужен --onnx-home (DSH_MEMORY_ONNX_HOME) с установленным @xenova/transformers')
   }
   const questions = loadBenchQuestions(options.questions)
   const model = DEFAULT_ONNX_MODEL
   const provider = createLocalOnnxProvider({
     model,
     cache_dir: options.cache,
-    allow_download: true,
+    home: options.onnxHome,
+    allow_download: false,
     log: () => {},
   })
   const ftsBench = createBenchStore()
@@ -188,6 +192,7 @@ async function main() {
     console.log(`hybrid: hit-rate ${percent(hybrid.hitRate)}, savings ${percent(hybrid.tokenSavings)}, p95 ${hybrid.latencyMsP95.toFixed(2)} ms`)
     console.log(`cache: ${megabytes(cacheBytes)}; отчёт: ${options.report}`)
   } finally {
+    provider.close?.()
     ftsBench.dispose()
     hybridBench.dispose()
   }
