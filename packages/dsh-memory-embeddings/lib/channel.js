@@ -107,17 +107,21 @@ export function createAsyncChannel({
     entriesChanged() {
       for (const store of known) prepared.delete(store)
     },
-    async search({ store, query, limit = 20 } = {}) {
+    async search({ store, query, limit = 20, signal } = {}) {
       if (!store || typeof store.listEmbeddings !== 'function' || typeof query !== 'string' || query.trim() === '') return []
+      const aborted = () => Object.assign(new Error('поиск эмбеддингов прерван'), { name: 'AbortError' })
+      if (signal?.aborted) throw aborted()
       known.add(store)
       // Первый поиск/событие entries-changed — досчитываем отсутствующие
       // векторы; обычный поиск не сканирует таблицу на каждом ходе.
       if (backfill && !prepared.has(store)) {
         const summary = await backfillEmbeddings({ store, provider, model, batch_size, log })
+        if (signal?.aborted) throw aborted()
         // Если часть батчей не посчитана, не кэшируем успех: следующий поиск
         // повторит досчёт; entries-changed тоже сбрасывает prepared.
         if (summary.failed === 0) prepared.add(store)
       }
+      if (signal?.aborted) throw aborted()
       const { vectors } = await provider.embed([query])
       const queryVector = vectors?.[0]
       if (!(queryVector instanceof Float32Array) || queryVector.length === 0) return []

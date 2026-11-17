@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { openStore } from '../lib/store.js'
-import { DEFAULT_K, DEFAULT_SNIPPET_CHARS, DEFAULT_STATUS, SEARCH_STATUSES, searchMemory, toMatchQuery } from '../lib/search.js'
+import { DEFAULT_K, DEFAULT_SNIPPET_CHARS, DEFAULT_STATUS, SEARCH_STATUSES, searchMemory, searchMemoryAsync, toMatchQuery } from '../lib/search.js'
 
 /** Открыть хранилище на временном каталоге; закрывается после теста. */
 function tempStore(t, namespace = 'demo') {
@@ -280,4 +280,43 @@ test('matchMode any находит запись при частичном сов
   const any = searchMemory(store, { query: 'как устроена память проекта' }, { matchMode: 'any' })
   assert.equal(any.length, 1)
   assert.equal(any[0].title, 'Память')
+})
+
+test('searchMemoryAsync: уже отменённый signal → AbortError', async (t) => {
+  const store = tempStore(t)
+  store.insertEntry({
+    kind: 'fact',
+    title: 'Память',
+    text: 'память проекта',
+    status: 'verified',
+    confidence: 1,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  })
+  const controller = new AbortController()
+  controller.abort()
+  await assert.rejects(
+    () => searchMemoryAsync(store, { query: 'память' }, { signal: controller.signal }),
+    (error) => error?.name === 'AbortError',
+  )
+})
+
+test('searchMemoryAsync: отмена во время канала → AbortError, не FTS-fallback', async (t) => {
+  const store = tempStore(t)
+  const controller = new AbortController()
+  const channel = {
+    name: 'slow',
+    search({ signal } = {}) {
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+        }, { once: true })
+      })
+    },
+  }
+  setTimeout(() => controller.abort(), 20)
+  await assert.rejects(
+    () => searchMemoryAsync(store, { query: 'память' }, { channels: [channel], signal: controller.signal }),
+    (error) => error?.name === 'AbortError',
+  )
 })

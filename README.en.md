@@ -223,7 +223,7 @@ parsing live in `lib/config.js`, and the row config and `DSH_MEMORY_*` override 
 dsh-memory:
   namespace: auto
   db_path: ~/.dsh/memory
-  inject: { enabled: true, top_k: 3, token_budget: 600 }
+  inject: { enabled: true, top_k: 3, token_budget: 600, budget_ms: 500 }
   search: { default_status: verified, snippet_chars: 300, synonyms: true }
   index:
     include: ["**/*.md"]
