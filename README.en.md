@@ -55,7 +55,7 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # then restart DSH Web
 - vectors are not part of the main package: the separate
   `@vkozachek/dsh-memory-embeddings` package enables local RAG by default when
   `DSH_MEMORY_ONNX_HOME` points to `@xenova/transformers` outside app.asar/the plugin;
-  the model runs in a worker, weights live in the pre-populated cache (download via
+  the model runs in a child process, weights live in the pre-populated cache (download via
   CLI/doctor, never on the turn path);
   design and trust boundaries are in [docs/embeddings-design.md](docs/embeddings-design.md), local RAG acceptance:
 [docs/benchmark-local-rag.md](docs/benchmark-local-rag.md).

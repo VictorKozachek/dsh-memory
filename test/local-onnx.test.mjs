@@ -30,7 +30,7 @@ function tempDir(t, prefix = 'dsh-memory-onnx-') {
 }
 
 /** Создать fake home с @xenova/transformers (без нативных библиотек). */
-function makeHome(t, { fail = false, hang = false } = {}) {
+function makeHome(t, { fail = false, hang = false, crash = false } = {}) {
   const home = tempDir(t)
   const packageDir = join(home, 'node_modules', '@xenova', 'transformers')
   mkdirSync(packageDir, { recursive: true })
@@ -45,6 +45,7 @@ function makeHome(t, { fail = false, hang = false } = {}) {
     export async function pipeline() {
       ${fail ? "throw new Error('broken model file');" : ''}
       ${hang ? "await new Promise(() => {});" : ''}
+      ${crash ? "process.exit(7);" : ''}
       return async (texts) => ({
         data: Float32Array.from(texts.flatMap((text) => String(text).includes('кот') ? [1, 0] : [0, 1])),
       });
@@ -116,6 +117,16 @@ test('ошибка/таймаут worker не роняет host', async (t) => {
   const slow = createLocalOnnxProvider({ model: MODEL, home: hangHome, cache_dir: hangCache, timeoutMs: 50 })
   t.after(() => slow.close())
   await assert.rejects(() => slow.embed(['кот']), /ONNX worker не ответил/u)
+})
+
+test('native/child crash не роняет host: ошибка и fallback', async (t) => {
+  const home = makeHome(t, { crash: true })
+  const cacheDir = makeCache(t, home)
+  const provider = createLocalOnnxProvider({ model: MODEL, home, cache_dir: cacheDir, timeoutMs: 500 })
+  t.after(() => provider.close())
+  await assert.rejects(() => provider.embed(['кот']), /завершился|ONNX worker|worker/iu)
+  // Host-процесс жив, следующий вызов снова поднимает child и снова получает ошибку.
+  await assert.rejects(() => provider.embed(['кот']), /завершился|ONNX worker|worker/iu)
 })
 
 test('createProvider с home/cache не импортирует натив и готов к worker', async (t) => {

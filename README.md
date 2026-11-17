@@ -48,7 +48,7 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 - векторы в основной пакет не входят: отдельный
   `@vkozachek/dsh-memory-embeddings` включает локальный RAG по умолчанию при
   явном `DSH_MEMORY_ONNX_HOME` с `@xenova/transformers` (вне app.asar/плагина);
-  модель считается в worker, веса заранее в кэше (`~/.dsh/memory/models`),
+  модель считается в дочернем процессе, веса заранее в кэше (`~/.dsh/memory/models`),
   скачивание — CLI/doctor, не на пути хода. Облачные провайдеры — опция; дизайн
   и границы доверия — [docs/embeddings-design.md](docs/embeddings-design.md),
   приёмка локального RAG — [docs/benchmark-local-rag.md](docs/benchmark-local-rag.md).

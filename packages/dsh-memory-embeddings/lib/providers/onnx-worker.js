@@ -1,10 +1,11 @@
 /**
- * Worker-процесс локальной ONNX-модели (задача 037).
+ * Дочерний процесс локальной ONNX-модели (задача 037).
  *
- * Host никогда не импортирует @xenova/transformers/onnxruntime/sharp: только
- * этот worker, запущенный с явным DSH_MEMORY_ONNX_HOME. На пути хода модель не
- * скачивается: worker загружает только уже скачанный кэш/локальный артефакт и
- * сообщает host'у ошибку при отсутствии. Скачивание — CLI/doctor (вне хода).
+ * Host не импортирует @xenova/transformers/onnxruntime/sharp: только этот
+ * отдельный процесс, запущенный с явным DSH_MEMORY_ONNX_HOME. На пути хода
+ * модель не скачивается: загружается только уже скачанный кэш/локальный
+ * артефакт; отсутствие — ошибка/fallback FTS5. Native crash/segfault дочернего
+ * процесса не задевает host.
  *
  * @module dsh-memory-embeddings/providers/onnx-worker
  */
@@ -12,15 +13,17 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parentPort, workerData } from 'node:worker_threads'
 
 import { isModelCached } from './local-onnx.js'
 
+const home = process.env.DSH_MEMORY_ONNX_HOME ?? ''
+const cacheDir = process.env.DSH_MEMORY_ONNX_CACHE ?? ''
+const model = process.env.DSH_MEMORY_ONNX_MODEL ?? ''
+const modelPath = process.env.DSH_MEMORY_ONNX_MODEL_PATH ?? ''
 let extractorPromise = null
 
 /** Найти корень установленного @xenova/transformers в явном home. */
 function resolveRuntime() {
-  const home = workerData.home
   const candidates = [
     join(home, 'node_modules', '@xenova', 'transformers'),
     join(home, '@xenova', 'transformers'),
@@ -43,13 +46,13 @@ function resolveRuntime() {
 
 /** Проверить локальную модель без загрузки (preflight в дочернем процессе). */
 function preflight() {
-  if (workerData.modelPath !== '') {
-    if (!existsSync(workerData.modelPath)) throw new Error(`локальная модель не найдена: ${workerData.modelPath}`)
+  if (modelPath !== '') {
+    if (!existsSync(modelPath)) throw new Error(`локальная модель не найдена: ${modelPath}`)
     resolveRuntime()
     return { ok: true, cached: true, runtime: 'explicit' }
   }
-  if (!isModelCached(workerData.cacheDir, workerData.model)) {
-    throw new Error(`модель ${workerData.model} не найдена в ${workerData.cacheDir}; скачайте её через doctor/CLI (на пути хода загрузка запрещена)`)
+  if (!isModelCached(cacheDir, model)) {
+    throw new Error(`модель ${model} не найдена в ${cacheDir}; скачайте её через doctor/CLI (на пути хода загрузка запрещена)`)
   }
   resolveRuntime()
   return { ok: true, cached: true, runtime: 'cache' }
@@ -65,26 +68,23 @@ async function getExtractor() {
     const pipeline = module.pipeline ?? module.default?.pipeline
     if (typeof pipeline !== 'function') throw new Error('@xenova/transformers не экспортирует pipeline')
     if (module.env !== undefined) {
-      module.env.cacheDir = workerData.cacheDir
+      module.env.cacheDir = cacheDir
       module.env.allowRemoteModels = false
       module.env.allowLocalModels = true
     }
-    const source = workerData.modelPath === '' ? workerData.model : workerData.modelPath
-    return pipeline('feature-extraction', source, {
-      progress_callback: (event) => {
-        parentPort.postMessage({ type: 'progress', event })
-      },
+    return pipeline('feature-extraction', modelPath === '' ? model : modelPath, {
+      progress_callback: (event) => process.send?.({ type: 'progress', event }),
     })
   })()
   return extractorPromise
 }
 
-parentPort.on('message', async (message) => {
+process.on('message', async (message) => {
   if (message?.type === 'preflight') {
     try {
-      parentPort.postMessage({ type: 'preflight', id: message.id, ok: true, result: preflight() })
+      process.send?.({ type: 'preflight', id: message.id, ok: true, result: preflight() })
     } catch (error) {
-      parentPort.postMessage({ type: 'preflight', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) })
+      process.send?.({ type: 'preflight', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) })
     }
     return
   }
@@ -97,8 +97,8 @@ parentPort.on('message', async (message) => {
     const values = Array.from(data)
     const size = Math.max(1, Math.floor(values.length / message.texts.length))
     const vectors = message.texts.map((_, index) => Float32Array.from(values.slice(index * size, (index + 1) * size)))
-    parentPort.postMessage({ type: 'embed', id: message.id, ok: true, vectors, dim: vectors[0]?.length ?? 0 })
+    process.send?.({ type: 'embed', id: message.id, ok: true, vectors: vectors.map((vector) => Array.from(vector)), dim: vectors[0]?.length ?? 0 })
   } catch (error) {
-    parentPort.postMessage({ type: 'embed', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) })
+    process.send?.({ type: 'embed', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) })
   }
 })

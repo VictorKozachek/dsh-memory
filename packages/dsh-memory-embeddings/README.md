@@ -15,7 +15,7 @@ API-эмбеддинги и гибридный поиск (BM25 + косинус
 
 ## ONNX-рантайм
 
-`provider: local-onnx` не импортирует натив в host: модель считает worker из
+`provider: local-onnx` не импортирует натив в host: модель считает отдельный дочерний процесс из
 `DSH_MEMORY_ONNX_HOME`. Установите рантайм вне app.asar/плагина и заранее
 скачайте веса (CLI/doctor; на пути хода загрузка запрещена):
 
@@ -25,7 +25,7 @@ DSH_MEMORY_ONNX_HOME=~/dsh-onnx-runtime dsh-memory-embeddings doctor --config ..
 # веса — в cache_dir; далее поиск работает офлайн
 ```
 
-При отсутствии home/кэша — warn и FTS5; crash/timeout worker хост не роняет.
+При отсутствии home/кэша — warn и FTS5; crash/timeout дочернего процесса хост не роняет.
 `model_path` задаёт готовый локальный артефакт; `allow_download` относится к
 CLI/doctor, на ходе игнорируется.
 
@@ -72,13 +72,13 @@ dsh-memory-embeddings:
   используются; это baseline, а не нейросетевая модель (ONNX/Ollama — отдельные
   провайдеры/открытый вопрос 021). Векторы лежат в SQLite BLOB, косинус —
   brute-force.
-- `provider: local-onnx` — локальная модель **в worker-потоке**; host не
+- `provider: local-onnx` — локальная модель **в дочернем процессе**; host не
   импортирует `@xenova/transformers`/onnxruntime/sharp. Рантайм берётся только
   из `DSH_MEMORY_ONNX_HOME` (путь внутри app.asar/плагина отвергается). По
   умолчанию `Xenova/multilingual-e5-small`: веса должны быть уже в `cache_dir`
   (скачивание — CLI/doctor, не на пути хода), `model_path` — готовый локальный
   артефакт. `DSH_MEMORY_NO_NETWORK=1`/`allow_download:false` без кэша — warn и
-  FTS5; ошибка/таймаут/crash worker не роняют host.
+  FTS5; ошибка/таймаут/crash дочернего процесса не роняют host.
 - `provider: openai-compatible` — `POST {base_url}/embeddings`; ключ читается из
   `env[api_key_env]`, в БД/логи/ошибки не попадает; ошибки редактируются.
 - `provider: ollama` — локальный Ollama (`http://127.0.0.1:11434` по умолчанию).

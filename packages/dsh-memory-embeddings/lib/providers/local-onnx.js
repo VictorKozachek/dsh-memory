@@ -2,7 +2,7 @@
  * Локальная ONNX-модель (задачи 016/032/037).
  *
  * Host **не импортирует** @xenova/transformers, onnxruntime и sharp: модель
- * считает отдельный worker (см. `onnx-worker.js`), общение — через сообщения.
+ * считает отдельный дочерний процесс (см. `onnx-worker.js`), общение — через IPC-сообщения.
  * Рантайм берётся только из явного `DSH_MEMORY_ONNX_HOME` (путь внутри
  * app.asar/плагина отвергается); веса на пути хода не скачиваются — только
  * уже имеющийся кэш/локальный артефакт, иначе fallback FTS5. Скачивание —
@@ -11,11 +11,12 @@
  * @module dsh-memory-embeddings/providers/local-onnx
  */
 
+import { fork } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Worker } from 'node:worker_threads'
+
 
 import { networkAllowed } from '../network.js'
 
@@ -139,8 +140,9 @@ export function createLocalOnnxProvider({
         cacheDir,
         model,
         modelPath: model_path,
-        workerFactory,
+        childFactory: workerFactory,
         timeoutMs,
+        env,
         log,
       })
     }
@@ -167,8 +169,9 @@ export function createLocalOnnxProvider({
           cacheDir,
           model,
           modelPath: model_path,
-          workerFactory,
+          childFactory: workerFactory,
           timeoutMs,
+          env,
           log,
         })
       }
@@ -198,16 +201,24 @@ export function createLocalOnnxProvider({
 }
 
 /** Worker-клиент: host общается сообщениями, натив не импортирует. */
-function createOnnxWorkerClient({ home, cacheDir, model, modelPath, workerFactory, timeoutMs = 30_000, log = () => {} }) {
-  const factory = workerFactory ?? ((url, options) => new Worker(url, { ...options, execArgv: [] }))
+function createOnnxWorkerClient({ home, cacheDir, model, modelPath, childFactory, timeoutMs = 30_000, env = process.env, log = () => {} }) {
+  const factory = childFactory ?? ((url) => fork(fileURLToPath(url), [], {
+    execArgv: [],
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: {
+      ...env,
+      DSH_MEMORY_ONNX_HOME: home,
+      DSH_MEMORY_ONNX_CACHE: cacheDir,
+      DSH_MEMORY_ONNX_MODEL: model,
+      DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
+    },
+  }))
   let worker = null
   let sequence = 0
 
   const ensureWorker = () => {
     if (worker !== null) return worker
-    worker = factory(new URL('./onnx-worker.js', import.meta.url), {
-      workerData: { home, cacheDir, model, modelPath },
-    })
+    worker = factory(new URL('./onnx-worker.js', import.meta.url))
     worker.on('message', (message) => {
       if (message?.type === 'progress') log('debug', `загрузка модели: ${Math.round(Number(message.event?.progress) || 0)}%`)
     })
@@ -239,17 +250,17 @@ function createOnnxWorkerClient({ home, cacheDir, model, modelPath, workerFactor
     current.on('exit', onExit)
     timer = setTimeout(() => {
       cleanup()
-      worker?.terminate().catch(() => {})
+      worker?.kill('SIGKILL')
       worker = null
       reject(new Error(`ONNX worker не ответил за ${requestTimeout} мс`))
     }, requestTimeout)
     timer.unref?.()
-    current.postMessage({ ...message, id })
+    current.send({ ...message, id })
   })
 
   return {
     close() {
-      worker?.terminate().catch(() => {})
+      worker?.kill('SIGKILL')
       worker = null
     },
     async preflight() {

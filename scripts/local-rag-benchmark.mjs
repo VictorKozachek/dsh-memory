@@ -74,7 +74,7 @@ function renderReport({ fts, hybrid, cacheBytes, model, workspace, questionsFile
 
 Отчёт задачи 034/037. Реальный корпус: \`${workspace}\`, 20 вопросов
 (\`${questionsFile}\`), локальная модель
-\`${model}\`: host не импортирует ONNX/натив, модель считается в worker-потоке
+\`${model}\`: host не импортирует ONNX/натив, модель считается в дочернем процессе
 из явного DSH_MEMORY_ONNX_HOME; вес векторного канала 0.1 (выбран на приёмке:
 0.5 снижал hit-rate 85→80; 0.1 сохраняет паритет), кэш ${megabytes(cacheBytes)}.
 Векторов: ${backfill.embedded} (ошибок ${backfill.failed}). Веса заранее лежат в
@@ -102,7 +102,7 @@ function renderReport({ fts, hybrid, cacheBytes, model, workspace, questionsFile
   модели/сети приложение откатывается на FTS5; облачные провайдеры — опция.
 - Веса ~100 МБ скачиваются вне хода (CLI/doctor) в явный кэш; кэш не входит в
   npm-пакет, повторный запуск работает офлайн.
-- На пути хода при отсутствии кэша/рантайма — warn и FTS5; worker crash/timeout
+- На пути хода при отсутствии кэша/рантайма — warn и FTS5; crash/timeout дочернего процесса
   не роняет host.
 
 ## Чистый профиль
@@ -121,7 +121,7 @@ model=Xenova/multilingual-e5-small; createProvider + embed на скачанно
   FTS5. Веса — только из кэша на пути хода.
 - Облачные openai-compatible/ollama — опция; при DSH_MEMORY_NO_NETWORK=1
   скачивание и облачный egress запрещены, уже скачанная модель работает
-  офлайн (тесты 032/033/037: worker/preflight/refusal/cached/doctor).
+  офлайн (тесты 032/033/037: child/preflight/refusal/cached/doctor).
 - Если модель/рантайм/сеть недоступны, apply откатывается на FTS5 с
   предупреждением; ход не падает. Кэш модели не входит в npm-пакет,
   @xenova/transformers не является зависимостью пакета: только явный home.
