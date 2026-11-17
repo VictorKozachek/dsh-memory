@@ -163,8 +163,10 @@ test('apply + search: host не грузит натив, worker считает �
   store.insertEntry({ kind: 'fact', title: 'Кот', text: 'кот сидит на окне', status: 'verified', confidence: 1 })
   const channels = []
   const logs = []
+  const effects = []
   const ctx = {
     memory: { storeFor: () => store, registerSearchChannel: (channel) => { channels.push(channel); return () => {} } },
+    effect: (callback) => { effects.push(callback); return () => {} },
     logger: { debug: (line) => logs.push(line), info: (line) => logs.push(line), warn: (line) => logs.push(line) },
   }
   const previous = process.env.DSH_MEMORY_ONNX_HOME
@@ -181,6 +183,14 @@ test('apply + search: host не грузит натив, worker считает �
   assert.ok(results.some((row) => row.title === 'Кот'))
   const shared = process.report?.getReport?.()?.sharedObjects ?? []
   assert.ok(!shared.some((file) => /onnxruntime|libvips|sharp/iu.test(file)), `натив в host: ${shared.join(', ')}`)
-  // Закрыть worker, чтобы тест-процесс завершился.
-  channels[0]?.close?.()
+  // Lifecycle: cleanup эффекта плагина закрывает дочерний процесс, а не только
+  // снимает канал с регистрации.
+  let closed = false
+  const originalClose = channels[0].close
+  channels[0].close = () => { closed = true; originalClose?.() }
+  for (const effect of effects) {
+    const dispose = effect()
+    if (typeof dispose === 'function') dispose()
+  }
+  assert.equal(closed, true, 'apply cleanup должен вызвать channel.close/provider.close')
 })
