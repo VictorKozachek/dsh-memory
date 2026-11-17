@@ -313,3 +313,35 @@ test('успешная инъекция пишет route L1 как расход 
   assert.equal(meterRoute.payload.tokens_saved_estimate, 0)
   assert.equal(meterRoute.payload.injected_tokens, 123)
 })
+
+test('storeFor из apply: хук использует общий store и не закрывает его', async (t) => {
+  const dbDir = tempDir(t)
+  seedStore(dbDir, 'demo', [{}])
+  const shared = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => shared.close())
+  let calls = 0
+  const ctx = mockContext()
+  const hook = registerMemoryInjection(ctx, {
+    config: {
+      db_path: dbDir,
+      namespace: 'demo',
+      inject: { enabled: true, top_k: 3, token_budget: 600 },
+      search: { snippet_chars: 300 },
+    },
+    env: {},
+    storeFor: () => { calls += 1; return shared },
+  })
+  t.after(() => hook?.close())
+  const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.ok(calls > 0)
+  assert.ok(decision.messages.some((message) => message.source?.kind === `plugin:${plugin.name}`))
+  hook.close()
+  assert.ok(shared.countEntries() > 0, 'внешний store не должен закрываться хуком')
+})
