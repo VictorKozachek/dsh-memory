@@ -21,7 +21,7 @@ API-эмбеддинги и гибридный поиск (BM25 + косинус
 
 ```bash
 npm install --prefix ~/dsh-onnx-runtime @xenova/transformers@2.17.2
-DSH_MEMORY_ONNX_HOME=~/dsh-onnx-runtime dsh-memory-embeddings doctor --config ...
+DSH_MEMORY_ONNX_HOME=~/dsh-onnx-runtime dsh-memory-embeddings doctor --download --config ...
 # веса — в cache_dir; далее поиск работает офлайн
 ```
 

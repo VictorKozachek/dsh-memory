@@ -8,14 +8,15 @@
 
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { openStore } from '../lib/store.js'
 import test from 'node:test'
 
 import {
   checkLocalOnnxAvailability,
   createLocalOnnxProvider,
+  downloadOnnxModel,
   isModelCached,
   validateOnnxHome,
 } from '../packages/dsh-memory-embeddings/lib/providers/local-onnx.js'
@@ -209,4 +210,25 @@ test('doctor --download: скачивание в дочернем процесс
   const blocked = await downloadCommand(['--download', '--onnx-home', home, '--cache', cacheDir], { DSH_MEMORY_NO_NETWORK: '1' })
   assert.equal(blocked.code, 1)
   assert.match(blocked.lines.join('\n'), /NO_NETWORK/u)
+})
+
+
+test('downloadOnnxModel раскрывает ~ в cache_dir', async (t) => {
+  const home = makeHome(t)
+  const result = await downloadOnnxModel({ home, cacheDir: '~/dsh-memory-test-models', env: {} })
+  assert.equal(result.ok, true)
+  assert.equal(result.cacheDir, resolve(homedir(), 'dsh-memory-test-models'))
+})
+
+test('DSH_MEMORY_ONNX_DOWNLOAD=1 в env не включает download на пути хода', async (t) => {
+  const home = makeHome(t)
+  const emptyCache = tempDir(t)
+  const provider = createLocalOnnxProvider({
+    model: MODEL,
+    home,
+    cache_dir: emptyCache,
+    env: { DSH_MEMORY_ONNX_DOWNLOAD: '1' },
+  })
+  t.after(() => provider.close())
+  await assert.rejects(() => provider.embed(['кот']), /не найдена.*doctor\/CLI/u)
 })

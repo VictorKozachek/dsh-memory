@@ -225,6 +225,7 @@ export function downloadOnnxModel({
   timeoutMs = 10 * 60_000,
   log = () => {},
 } = {}) {
+  const resolvedCacheDir = expandHome(cacheDir)
   return new Promise((resolvePromise, reject) => {
     if (!networkAllowed(env)) {
       reject(new Error('dsh-memory-embeddings: DSH_MEMORY_NO_NETWORK=1 запрещает скачивание модели'))
@@ -243,7 +244,7 @@ export function downloadOnnxModel({
       env: {
         ...env,
         DSH_MEMORY_ONNX_HOME: resolved,
-        DSH_MEMORY_ONNX_CACHE: cacheDir,
+        DSH_MEMORY_ONNX_CACHE: resolvedCacheDir,
         DSH_MEMORY_ONNX_MODEL: model,
         DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
         DSH_MEMORY_ONNX_DOWNLOAD: '1',
@@ -257,7 +258,7 @@ export function downloadOnnxModel({
       settled = true
       clearTimeout(timer)
       child.kill('SIGKILL')
-      if (error === null) resolvePromise({ ok: true })
+      if (error === null) resolvePromise({ ok: true, cacheDir: resolvedCacheDir })
       else reject(error)
     }
     timer = setTimeout(() => finish(new Error(`скачивание модели не завершилось за ${timeoutMs} мс`)), timeoutMs)
@@ -289,6 +290,9 @@ function createOnnxWorkerClient({ home, cacheDir, model, modelPath, childFactory
       DSH_MEMORY_ONNX_CACHE: cacheDir,
       DSH_MEMORY_ONNX_MODEL: model,
       DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
+      // Turn-child никогда не получает download-режим, даже если переменная
+      // случайно выставлена в окружении пользователя.
+      DSH_MEMORY_ONNX_DOWNLOAD: '0',
     },
   }))
   let worker = null

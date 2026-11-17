@@ -123,14 +123,14 @@ export async function downloadCommand(argv = [], env = process.env) {
   const { config: resolved } = resolveConfig(raw)
   if (home.trim() === '') return { code: 1, lines: ['dsh-memory-embeddings: для --download нужен DSH_MEMORY_ONNX_HOME (вне app.asar/плагина)'] }
   try {
-    await downloadOnnxModel({
+    const result = await downloadOnnxModel({
       home,
       cacheDir: cache.trim() === '' ? resolved.cache_dir : cache,
       model: resolved.model,
       env,
-      log: (level, message) => resolved && (level === 'info' ? console.log(message) : undefined),
+      log: (level, message) => { if (level === 'info') console.log(message) },
     })
-    return { code: 0, lines: [`модель ${resolved.model} скачана в ${cache.trim() === '' ? resolved.cache_dir : cache}`] }
+    return { code: 0, lines: [`модель ${resolved.model} скачана в ${result.cacheDir}`] }
   } catch (error) {
     return { code: 1, lines: [`скачивание не выполнено: ${error instanceof Error ? error.message : String(error)}`] }
   }
