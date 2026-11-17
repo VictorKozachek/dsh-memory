@@ -3,10 +3,10 @@
  * `Xenova/multilingual-e5-small` на реальном корпусе.
  *
  * Одна команда: `node scripts/local-rag-benchmark.mjs --report docs/benchmark-local-rag.md`.
- * Prerequisites (чистый чекаут): `npm install --no-save @xenova/transformers@2.17.2`
- * (optionalDependency пакета эмбеддингов; без него скрипт останавливается с
- * подсказкой). Модель берётся из `--cache` (по умолчанию /tmp/dsh-memory-models)
- * или скачивается при первом запуске; кэш не входит в npm-пакет.
+ * Prerequisites (чистый чекаут): явный DSH_MEMORY_ONNX_HOME с установленным
+ * @xenova/transformers (не зависимость пакета) и заранее скачанные веса в
+ * --cache (скачивание — `doctor --download`, не на пути хода). Кэш не входит
+ * в npm-пакет.
  *
  * @module scripts/local-rag-benchmark
  */

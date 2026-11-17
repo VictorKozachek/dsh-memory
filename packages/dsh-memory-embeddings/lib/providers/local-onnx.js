@@ -28,6 +28,11 @@ export const DEFAULT_CACHE_DIR = '~/.dsh/memory/models'
 
 /** Корень плагина: путь рантайма внутри него запрещён. */
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+/** Корни основного пакета/репозитория, куда home указывать нельзя. */
+const MAIN_ROOTS = [
+  resolve(PLUGIN_ROOT, '..', '..'),
+  resolve(PLUGIN_ROOT, '..', 'dsh-memory'),
+]
 
 /**
  * Проверить явный путь рантайма.
@@ -43,8 +48,12 @@ export function validateOnnxHome(home) {
   if (resolved.includes(`${join('', 'app.asar')}`) || /\.asar(?:\/|$)/u.test(resolved)) {
     throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри app.asar')
   }
-  if (resolved === PLUGIN_ROOT || resolved.startsWith(`${PLUGIN_ROOT}${process.platform === 'win32' ? '\\' : '/'}`)) {
-    throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри плагина')
+  const inside = (root) => resolved === root || resolved.startsWith(`${root}${process.platform === 'win32' ? '\\' : '/'}`)
+  if (inside(PLUGIN_ROOT)) {
+    throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри плагина embeddings')
+  }
+  for (const root of MAIN_ROOTS) {
+    if (inside(root)) throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри основного плагина dsh-memory')
   }
   return resolved
 }
@@ -198,6 +207,75 @@ export function createLocalOnnxProvider({
       }
     },
   }
+}
+
+/**
+ * Скачать веса модели в cache_dir — только CLI/doctor, вне пути хода.
+ * Работает в дочернем процессе, host натив не импортирует; NO_NETWORK запрещает.
+ *
+ * @param {{ home: string, cacheDir?: string, model?: string, modelPath?: string, env?: object, timeoutMs?: number, log?: Function }} options — параметры.
+ * @returns {Promise<{ ok: true }>} результат.
+ */
+export function downloadOnnxModel({
+  home,
+  cacheDir = expandHome(DEFAULT_CACHE_DIR),
+  model = DEFAULT_ONNX_MODEL,
+  modelPath = '',
+  env = process.env,
+  timeoutMs = 10 * 60_000,
+  log = () => {},
+} = {}) {
+  return new Promise((resolvePromise, reject) => {
+    if (!networkAllowed(env)) {
+      reject(new Error('dsh-memory-embeddings: DSH_MEMORY_NO_NETWORK=1 запрещает скачивание модели'))
+      return
+    }
+    let resolved
+    try {
+      resolved = validateOnnxHome(home)
+    } catch (error) {
+      reject(error)
+      return
+    }
+    const child = fork(fileURLToPath(new URL('./onnx-worker.js', import.meta.url)), [], {
+      execArgv: [],
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: {
+        ...env,
+        DSH_MEMORY_ONNX_HOME: resolved,
+        DSH_MEMORY_ONNX_CACHE: cacheDir,
+        DSH_MEMORY_ONNX_MODEL: model,
+        DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
+        DSH_MEMORY_ONNX_DOWNLOAD: '1',
+      },
+    })
+    const id = 1
+    let timer
+    let settled = false
+    const finish = (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      child.kill('SIGKILL')
+      if (error === null) resolvePromise({ ok: true })
+      else reject(error)
+    }
+    timer = setTimeout(() => finish(new Error(`скачивание модели не завершилось за ${timeoutMs} мс`)), timeoutMs)
+    timer.unref?.()
+    child.on('message', (message) => {
+      if (message?.type === 'progress') log('info', `скачивание модели: ${Math.round(Number(message.event?.progress) || 0)}%`)
+      if (message?.id !== id) return
+      if (message.type === 'download') {
+        if (message.ok === true) finish(null)
+        else finish(new Error(message.error ?? 'скачивание модели не удалось'))
+      }
+    })
+    child.on('error', finish)
+    child.on('exit', (code) => {
+      if (!settled && code !== 0) finish(new Error(`дочерний процесс скачивания завершился с кодом ${code}`))
+    })
+    child.send({ type: 'download', id })
+  })
 }
 
 /** Worker-клиент: host общается сообщениями, натив не импортирует. */

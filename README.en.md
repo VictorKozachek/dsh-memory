@@ -8,9 +8,10 @@ Long-term project memory and a token cascade for DeepSeek Harness agents.
 > stemmer, trigram, synonyms), the `memory.*` tools (available to the agent via
 > `ctx.tools`) with TTL and metrics, top-k injection, the soft L1→L2→L3 cascade,
 > verification. **Local RAG is the default**: `@vkozachek/dsh-memory-embeddings`
-> enables a local ONNX model (`multilingual-e5-small`); weights are downloaded on
-> the first run into `~/.dsh/memory/models` and then work offline; cloud providers
-> are optional. The L2→L3 router and the role dispatcher are implemented behind
+> enables a local ONNX model (`multilingual-e5-small`) in a child process when
+> `DSH_MEMORY_ONNX_HOME` is explicit; weights are pre-populated in
+> `~/.dsh/memory/models` (download via `doctor --download`, never on the turn
+> path); cloud providers are optional. The L2→L3 router and the role dispatcher are implemented behind
 > flags: acceptance in [`docs/dispatcher-calibration.md`](docs/dispatcher-calibration.md),
 > design in [`docs/router-design.md`](docs/router-design.md), [`docs/roles-design.md`](docs/roles-design.md).
 
@@ -328,7 +329,7 @@ write-back (`memory_writeRole`) is `draft` only with `author: role:<name>` and
 The optional
 [`packages/dsh-memory-embeddings`](packages/dsh-memory-embeddings/README.md)
 package enables local RAG by default (multilingual-e5-small, ONNX weights
-downloaded to `~/.dsh/memory/models` on first use) and also supports
+pre-populated via `doctor --download` in `~/.dsh/memory/models`) and also supports
 OpenAI-compatible/Ollama embeddings,
 stores vectors in SQLite BLOBs and contributes a hybrid RRF BM25 + cosine
 channel via `memory.registerSearchChannel`. The main package gets no network
@@ -372,7 +373,7 @@ the plugin's own `metrics` table.
 - Vector search is not mandatory; FTS5 carries the MVP.
 - No custom UI.
 
-**Privacy and safety.** The index is local; the main package never touches the network. The optional embeddings package downloads the local model weights on first use and then works offline; cloud providers are opt-in and `DSH_MEMORY_NO_NETWORK=1` blocks egress/download. `*.env`,
+**Privacy and safety.** The index is local; the main package never touches the network. The optional embeddings package uses a pre-populated local model cache (`doctor --download` prepares it) and then works offline; cloud providers are opt-in and `DSH_MEMORY_NO_NETWORK=1` blocks egress/download. `*.env`,
 `*secret*`, `*credential*`, `.git-credentials` and keys recognized **by shape** are
 excluded from indexing: a PEM header at the start of a line
 (`-----BEGIN … PRIVATE KEY-----`), `ghp_` + 36 characters, `sk-` + 48 characters,

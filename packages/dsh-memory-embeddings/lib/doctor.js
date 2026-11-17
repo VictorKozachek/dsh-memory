@@ -57,7 +57,7 @@ export function doctorReport(config, { provider = null, store = null, env = proc
         } else if (config.allow_download === true) {
           lines.push({
             level: 'warn',
-            message: `первая загрузка модели ${provider.model}: ~100 МБ из Hugging Face в ${cacheDir} (allow_download=true)`,
+            message: `модель ${provider.model} не в кэше ${cacheDir}; первая загрузка (~100 МБ из Hugging Face) — только CLI/doctor: dsh-memory-embeddings doctor --download --onnx-home <каталог> --cache ${cacheDir}`,
           })
         } else {
           lines.push({ level: 'warn', message: `модель ${provider.model} не найдена в ${cacheDir}; allow_download=false — остаётся FTS5` })

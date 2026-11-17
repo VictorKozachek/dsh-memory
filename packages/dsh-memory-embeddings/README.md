@@ -90,8 +90,9 @@ dsh-memory-embeddings:
 
 ## Требования для local-onnx
 
-`@xenova/transformers` — optionalDependency пакета (может не установиться на
-экзотической платформе); веса скачиваются при первом `embed` в `cache_dir`.
+`@xenova/transformers` — не зависимость пакета: устанавливается в явный
+DSH_MEMORY_ONNX_HOME (вне app.asar/плагина); веса заранее скачиваются в
+`cache_dir` через `doctor --download`, на пути хода загрузка запрещена.
 Для текстового pipeline `sharp` не используется, но если импорт
 `@xenova/transformers` падает на нативном `sharp`, установите совместимый
 `sharp` под платформу или задайте `model_path` с готовым артефактом.

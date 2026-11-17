@@ -20,6 +20,7 @@ const home = process.env.DSH_MEMORY_ONNX_HOME ?? ''
 const cacheDir = process.env.DSH_MEMORY_ONNX_CACHE ?? ''
 const model = process.env.DSH_MEMORY_ONNX_MODEL ?? ''
 const modelPath = process.env.DSH_MEMORY_ONNX_MODEL_PATH ?? ''
+const allowDownload = process.env.DSH_MEMORY_ONNX_DOWNLOAD === '1'
 let extractorPromise = null
 
 /** Найти корень установленного @xenova/transformers в явном home. */
@@ -51,11 +52,11 @@ function preflight() {
     resolveRuntime()
     return { ok: true, cached: true, runtime: 'explicit' }
   }
-  if (!isModelCached(cacheDir, model)) {
+  if (!isModelCached(cacheDir, model) && !allowDownload) {
     throw new Error(`модель ${model} не найдена в ${cacheDir}; скачайте её через doctor/CLI (на пути хода загрузка запрещена)`)
   }
   resolveRuntime()
-  return { ok: true, cached: true, runtime: 'cache' }
+  return { ok: true, cached: isModelCached(cacheDir, model), runtime: 'cache' }
 }
 
 /** Загрузить pipeline (только локальный кэш/артефакт, без egress). */
@@ -69,7 +70,7 @@ async function getExtractor() {
     if (typeof pipeline !== 'function') throw new Error('@xenova/transformers не экспортирует pipeline')
     if (module.env !== undefined) {
       module.env.cacheDir = cacheDir
-      module.env.allowRemoteModels = false
+      module.env.allowRemoteModels = allowDownload === true
       module.env.allowLocalModels = true
     }
     return pipeline('feature-extraction', modelPath === '' ? model : modelPath, {
@@ -80,6 +81,15 @@ async function getExtractor() {
 }
 
 process.on('message', async (message) => {
+  if (message?.type === 'download') {
+    try {
+      await getExtractor()
+      process.send?.({ type: 'download', id: message.id, ok: true })
+    } catch (error) {
+      process.send?.({ type: 'download', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) })
+    }
+    return
+  }
   if (message?.type === 'preflight') {
     try {
       process.send?.({ type: 'preflight', id: message.id, ok: true, result: preflight() })

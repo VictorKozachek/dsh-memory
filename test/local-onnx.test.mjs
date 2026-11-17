@@ -90,6 +90,9 @@ test('preflight в worker: нет кэша/рантайма — ошибка, б
 
   assert.throws(() => validateOnnxHome('/Applications/Test.app/Contents/Resources/app.asar/onnx'), /app\.asar/u)
   assert.throws(() => validateOnnxHome(join(process.cwd(), 'packages/dsh-memory-embeddings')), /внутри плагина/u)
+  for (const home of [process.cwd(), join(process.cwd(), 'runtime'), join(process.cwd(), 'node_modules')]) {
+    assert.throws(() => validateOnnxHome(home), /основного плагина/u)
+  }
 })
 
 test('явный home без @xenova и без модели — понятная ошибка/fallback', async (t) => {
@@ -193,4 +196,17 @@ test('apply + search: host не грузит натив, worker считает �
     if (typeof dispose === 'function') dispose()
   }
   assert.equal(closed, true, 'apply cleanup должен вызвать channel.close/provider.close')
+})
+
+test('doctor --download: скачивание в дочернем процессе; NO_NETWORK запрещает', async (t) => {
+  const home = makeHome(t)
+  const cacheDir = tempDir(t)
+  const { downloadCommand } = await import('../packages/dsh-memory-embeddings/bin/doctor.js')
+  const result = await downloadCommand(['--download', '--onnx-home', home, '--cache', cacheDir], {})
+  assert.equal(result.code, 0, result.lines.join('\n'))
+  assert.match(result.lines.join('\n'), /скачана/u)
+
+  const blocked = await downloadCommand(['--download', '--onnx-home', home, '--cache', cacheDir], { DSH_MEMORY_NO_NETWORK: '1' })
+  assert.equal(blocked.code, 1)
+  assert.match(blocked.lines.join('\n'), /NO_NETWORK/u)
 })
