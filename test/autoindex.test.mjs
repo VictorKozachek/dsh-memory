@@ -6,12 +6,13 @@
  */
 
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { createAutoindexScheduler, autoindexEnabled } from '../lib/autoindex.js'
+import { createAutoindexScheduler, autoindexEnabled, indexInWorker } from '../lib/autoindex.js'
 import { registerMemoryInjection } from '../lib/hook.js'
 import { indexWorkspace, walkMarkdown } from '../lib/indexer.js'
 import { searchMemory } from '../lib/search.js'
@@ -211,4 +212,101 @@ test('автоиндексация в worker не держит event loop > 200 
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   assert.ok(store.countEntries() > 0, 'worker должен проиндексировать документы')
+})
+
+test('autoindex: undefined summary и бросающий logger не дают unhandled rejection', async () => {
+  let scheduled
+  const scheduler = createAutoindexScheduler({
+    indexer: () => undefined,
+    logger: () => { throw new Error('logger down') },
+    schedule: (callback) => { scheduled = callback },
+  })
+  const store = fakeStore(0)
+  assert.equal(scheduler.maybeSchedule({ store, workspace: '/tmp/ws', config: { index: { autoindex: true } }, env: {} }), true)
+  assert.doesNotThrow(() => scheduled())
+  await new Promise((resolve) => setImmediate(resolve))
+  // Успех с 0/0 зафиксирован, повтор не планируется.
+  assert.equal(scheduler.maybeSchedule({ store, workspace: '/tmp/ws', config: { index: { autoindex: true } }, env: {} }), false)
+})
+
+test('autoindex: rejection indexer с бросающим logger сбрасывает state и повторяет', async () => {
+  let scheduled
+  let attempts = 0
+  const scheduler = createAutoindexScheduler({
+    indexer: () => {
+      attempts += 1
+      return Promise.reject(new Error('indexer rejected'))
+    },
+    logger: () => { throw new Error('logger down') },
+    schedule: (callback) => { scheduled = callback },
+  })
+  const store = fakeStore(0)
+  const input = { store, workspace: '/tmp/ws', config: { index: { autoindex: true } }, env: {} }
+  assert.equal(scheduler.maybeSchedule(input), true)
+  scheduled()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(attempts, 1)
+  assert.equal(scheduler.maybeSchedule(input), true, 'после rejection следующий ход должен повторить')
+  scheduled()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(attempts, 2)
+})
+
+test('indexInWorker: timeout, exit без message, error/messageerror', async () => {
+  const { EventEmitter } = await import('node:events')
+  const store = { file: '/tmp/db/demo.db', namespace: 'demo' }
+  const make = () => {
+    const worker = new EventEmitter()
+    worker.unref = () => {}
+    worker.terminate = async () => {}
+    return worker
+  }
+  const timed = make()
+  await assert.rejects(
+    () => indexInWorker({ store, workspace: '/tmp/ws', timeoutMs: 25, workerFactory: () => timed }),
+    /не ответил за 25 мс/,
+  )
+
+  const exited = make()
+  queueMicrotask(() => exited.emit('exit', 0))
+  await assert.rejects(
+    () => indexInWorker({ store, workspace: '/tmp/ws', timeoutMs: 200, workerFactory: () => exited }),
+    /без summary/,
+  )
+
+  const broken = make()
+  queueMicrotask(() => broken.emit('error', new Error('worker error')))
+  await assert.rejects(
+    () => indexInWorker({ store, workspace: '/tmp/ws', timeoutMs: 200, workerFactory: () => broken }),
+    /worker error/,
+  )
+
+  const messageError = make()
+  queueMicrotask(() => messageError.emit('messageerror', new Error('bad message')))
+  await assert.rejects(
+    () => indexInWorker({ store, workspace: '/tmp/ws', timeoutMs: 200, workerFactory: () => messageError }),
+    /bad message/,
+  )
+})
+
+test('--unhandled-rejections=strict: фоновый сбой не валит процесс', () => {
+  const autoindexUrl = new URL('../lib/autoindex.js', import.meta.url).href
+  const script = `
+    import { EventEmitter } from 'node:events'
+    import { createAutoindexScheduler, indexInWorker } from ${JSON.stringify(autoindexUrl)}
+    const scheduler = createAutoindexScheduler({
+      indexer: () => Promise.reject(new Error('boom')),
+      logger: () => { throw new Error('logger boom') },
+      schedule: (callback) => callback(),
+    })
+    scheduler.maybeSchedule({ store: { countEntries: () => 0 }, workspace: '/tmp/ws', config: { index: { autoindex: true } }, env: {} })
+    const worker = new EventEmitter(); worker.unref = () => {}; worker.terminate = async () => {}
+    const keep = setInterval(() => {}, 5)
+    await indexInWorker({ store: { file: '/tmp/db/x.db', namespace: 'x' }, workspace: '/tmp/ws', timeoutMs: 20, workerFactory: () => worker }).catch(() => {})
+    clearInterval(keep)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    console.log('ok')
+  `
+  const output = execFileSync(process.execPath, ['--unhandled-rejections=strict', '--input-type=module', '-e', script], { encoding: 'utf8' })
+  assert.match(output, /ok/u)
 })

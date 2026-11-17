@@ -354,3 +354,42 @@ test('cleanup/reload на том же ctx снова регистрирует me
   lateCallbacks[0]({ tools: { register: (definition) => { active.add(definition.name); return () => active.delete(definition.name) } } })
   assert.equal(active.size, 0, 'callback после dispose не должен регистрировать')
 })
+
+test('apply+ход+tool: openStore один раз на namespace, повторный tool/ход не открывает соединение', async (t) => {
+  const { openStore } = await import('../lib/store.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-one-store-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let opened = 0
+  const registered = []
+  let memory
+  const listeners = []
+  const ctx = {
+    tools: { register(definition) { registered.push(definition); return () => {} } },
+    on(event, handler) { listeners.push({ event, handler }); return () => {} },
+    effect: () => () => {},
+    provide: (name, service) => { if (name === 'memory') memory = service },
+    logger: { debug: () => {}, info: () => {}, warn: () => {} },
+  }
+  plugin.apply(ctx, { db_path: dir, namespace: 'demo' }, {
+    openStore: (options) => { opened += 1; return openStore(options) },
+  })
+  assert.ok(memory)
+  memory.storeFor(dir)
+  assert.equal(opened, 1, 'первое открытие store')
+  memory.search({ query: 'anything' }, { workspace: dir })
+  assert.equal(opened, 1, 'memory.search не открывает второе соединение')
+
+  const preStep = listeners.find((item) => item.event === 'agent/pre-step')
+  assert.ok(preStep)
+  await preStep.handler({
+    agent: { session: { header: { cwd: dir } } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'память проекта' }], source: { kind: 'user' } }],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  }, async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(opened, 1, 'ход использует store из apply, не открывая новое соединение')
+
+  memory.search({ query: 'anything' }, { workspace: dir })
+  assert.equal(opened, 1, 'повторный tool не открывает соединение')
+})
