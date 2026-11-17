@@ -9,10 +9,12 @@
  * @module dsh-memory-embeddings/bin/doctor
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 import { resolveConfig } from '../lib/config.js'
 import { doctorReport } from '../lib/doctor.js'
+import { downloadOnnxModel } from '../lib/providers/local-onnx.js'
 
 /**
  * Выполнить команду.
@@ -89,7 +91,67 @@ export function doctorCommand(argv = [], env = process.env, { store = null, open
   return { code: 0, lines }
 }
 
-if (process.argv[1] !== undefined && process.argv[1].endsWith('doctor.js')) {
+/**
+ * Скачать веса ONNX в cache_dir (CLI/doctor, не на пути хода).
+ *
+ * @param {string[]} argv — аргументы после --download.
+ * @param {Record<string, string | undefined>} env — окружение.
+ * @returns {Promise<{ code: number, lines: string[] }>} код и строки.
+ */
+export async function downloadCommand(argv = [], env = process.env) {
+  let config = env.DSH_MEMORY_EMBEDDINGS_CONFIG ?? ''
+  let cache = ''
+  let home = env.DSH_MEMORY_ONNX_HOME ?? ''
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]
+    if (argument === '--download') continue
+    if (argument === '--config') config = argv[++index] ?? ''
+    else if (argument.startsWith('--config=')) config = argument.slice('--config='.length)
+    else if (argument === '--cache') cache = argv[++index] ?? ''
+    else if (argument.startsWith('--cache=')) cache = argument.slice('--cache='.length)
+    else if (argument === '--onnx-home') home = argv[++index] ?? ''
+    else if (argument.startsWith('--onnx-home=')) home = argument.slice('--onnx-home='.length)
+    else if (argument === '--help' || argument === '-h') {
+      return { code: 0, lines: ['dsh-memory-embeddings doctor --download [--config <файл.json>] [--onnx-home <каталог>] [--cache <каталог>]'] }
+    } else return { code: 2, lines: [`dsh-memory-embeddings: неизвестный аргумент "${argument}"`] }
+  }
+  let raw = {}
+  if (config !== '') {
+    try { raw = JSON.parse(readFileSync(config, 'utf8')) } catch (error) {
+      return { code: 1, lines: [`dsh-memory-embeddings: конфиг не прочитан: ${config} (${error instanceof Error ? error.message : String(error)})`] }
+    }
+  }
+  const { config: resolved } = resolveConfig(raw)
+  if (home.trim() === '') return { code: 1, lines: ['dsh-memory-embeddings: для --download нужен DSH_MEMORY_ONNX_HOME (вне app.asar/плагина)'] }
+  try {
+    const result = await downloadOnnxModel({
+      home,
+      cacheDir: cache.trim() === '' ? resolved.cache_dir : cache,
+      model: resolved.model,
+      env,
+      log: (level, message) => { if (level === 'info') console.log(message) },
+    })
+    return { code: 0, lines: [`модель ${resolved.model} скачана в ${result.cacheDir}`] }
+  } catch (error) {
+    return { code: 1, lines: [`скачивание не выполнено: ${error instanceof Error ? error.message : String(error)}`] }
+  }
+}
+
+function invokedAsBin() {
+  if (process.argv[1] === undefined) return false
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (invokedAsBin()) {
+  if (process.argv.includes('--download')) {
+    const { code, lines } = await downloadCommand(process.argv.slice(2), process.env)
+    console.log(lines.join('\n'))
+    process.exit(code)
+  }
   let openStore = null
   try {
     const module = await import('@vkozachek/dsh-memory/store')

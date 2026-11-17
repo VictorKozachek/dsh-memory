@@ -91,7 +91,7 @@ dsh-memory-embeddings/       # опциональный, весь egress зде�
 | `provider` | `""` \| `openai-compatible` \| `ollama` \| `local-onnx` | `local-onnx` | бэкенд; без него ошибка конфига |
 | `base_url` | string | `""` | для API/Ollama; обязателен для `openai-compatible`, у Ollama дефолт `http://127.0.0.1:11434` |
 | `model` | string | `Xenova/multilingual-e5-small` | id модели; обязателен при `enabled` |
-| `allow_download` | boolean | `true` | разрешить первую загрузку весов |
+| `allow_download` | boolean | `true` | разрешить загрузку весов в CLI/doctor; на пути хода игнорируется |
 | `cache_dir` | string | `~/.dsh/memory/models` | кэш весов, не входит в npm-пакет |
 | `api_key_env` | string | `DSH_MEMORY_EMBEDDINGS_API_KEY` | **имя** переменной с ключом, не значение |
 | `batch_size` | int | `32` | размер батча при индексации/запросе |
@@ -160,7 +160,8 @@ RRF не требует согласовывать шкалы bm25 и косин
 | `ollama` | `POST {base_url}/api/embeddings` локального Ollama | локальный HTTP (NO_NETWORK запрещает) | не нужен |
 | `local-onnx` | WASM/ONNX-модель в процессе, например `multilingual-e5-small` (квантованная); модель ставится заранее/бандлом | нет | не нужен |
 
-`local-onnx` — рекомендуемый offline-дефолт, если модель уже на диске; скачивание
+`local-onnx` — offline-дефолт при явном `DSH_MEMORY_ONNX_HOME`; host не
+импортирует натив, модель считает worker; скачивание
 модели при первом запуске — отдельное явное действие, а не скрытый egress.
 Ollama удобен для тех, у кого он уже есть, но с `DSH_MEMORY_NO_NETWORK=1`
 запрещён (строгий режим означает «никакого сетевого стека», включая localhost).

@@ -1,20 +1,22 @@
 /**
- * Локальная ONNX/WASM-модель эмбеддингов (задачи 016/032).
+ * Локальная ONNX-модель (задачи 016/032/037).
  *
- * Модель и рантайм не входят в npm-пакет: `@xenova/transformers` —
- * опциональная зависимость, веса скачиваются при первом использовании в
- * `cache_dir` (по умолчанию `~/.dsh/memory/models`) и дальше работают офлайн.
- * Явное согласие — `allow_download: true`; `DSH_MEMORY_NO_NETWORK=1` запрещает
- * скачивание, но уже скачанная модель продолжает работать. Любая ошибка
- * загрузки/битый артефакт приводит к ошибке провайдера, а не к падению
- * профиля: вызывающий (apply) откатывается на FTS5.
+ * Host **не импортирует** @xenova/transformers, onnxruntime и sharp: модель
+ * считает отдельный дочерний процесс (см. `onnx-worker.js`), общение — через IPC-сообщения.
+ * Рантайм берётся только из явного `DSH_MEMORY_ONNX_HOME` (путь внутри
+ * app.asar/плагина отвергается); веса на пути хода не скачиваются — только
+ * уже имеющийся кэш/локальный артефакт, иначе fallback FTS5. Скачивание —
+ * CLI/doctor (вне хода).
  *
  * @module dsh-memory-embeddings/providers/local-onnx
  */
 
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { fork } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 
 import { networkAllowed } from '../network.js'
 
@@ -24,64 +26,136 @@ export const DEFAULT_ONNX_MODEL = 'Xenova/multilingual-e5-small'
 /** Дефолтный каталог кэша модели. */
 export const DEFAULT_CACHE_DIR = '~/.dsh/memory/models'
 
+/** Корень плагина: путь рантайма внутри него запрещён. */
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+/** Корни основного пакета/репозитория, куда home указывать нельзя. */
+const MAIN_ROOTS = [
+  resolve(PLUGIN_ROOT, '..', '..'),
+  resolve(PLUGIN_ROOT, '..', 'dsh-memory'),
+]
+
 /**
- * Создать локальный ONNX-провайдер.
+ * Проверить явный путь рантайма.
+ *
+ * @param {string} home — DSH_MEMORY_ONNX_HOME.
+ * @returns {string} абсолютный путь.
+ */
+export function validateOnnxHome(home) {
+  if (typeof home !== 'string' || home.trim() === '') {
+    throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не задан — ONNX-рантайм не подключён, остаётся FTS5')
+  }
+  const resolved = resolve(expandHome(home.trim()))
+  if (resolved.includes(`${join('', 'app.asar')}`) || /\.asar(?:\/|$)/u.test(resolved)) {
+    throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри app.asar')
+  }
+  const inside = (root) => resolved === root || resolved.startsWith(`${root}${process.platform === 'win32' ? '\\' : '/'}`)
+  if (inside(PLUGIN_ROOT)) {
+    throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри плагина embeddings')
+  }
+  for (const root of MAIN_ROOTS) {
+    if (inside(root)) throw new Error('dsh-memory-embeddings: DSH_MEMORY_ONNX_HOME не может быть внутри основного плагина dsh-memory')
+  }
+  return resolved
+}
+
+/**
+ * Проверить наличие рантайма/модели без импорта натива.
+ *
+ * @param {{ home?: string, model?: string, model_path?: string, cache_dir?: string }} options — параметры.
+ * @returns {{ ok: boolean, reason: string, home: string, cached: boolean }} статус.
+ */
+export function checkLocalOnnxAvailability({
+  home = '',
+  model = DEFAULT_ONNX_MODEL,
+  model_path = '',
+  cache_dir = DEFAULT_CACHE_DIR,
+} = {}) {
+  let resolved
+  try {
+    resolved = validateOnnxHome(home)
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error), home: '', cached: false }
+  }
+  if (!findRuntimePackage(resolved)) {
+    return { ok: false, reason: `@xenova/transformers не найден в ${resolved}`, home: resolved, cached: false }
+  }
+  const cacheDir = expandHome(cache_dir)
+  if (model_path !== '') {
+    return existsSync(model_path)
+      ? { ok: true, reason: '', home: resolved, cached: true }
+      : { ok: false, reason: `локальная модель не найдена: ${model_path}`, home: resolved, cached: false }
+  }
+  if (!isModelCached(cacheDir, model)) {
+    return { ok: false, reason: `модель ${model} не найдена в ${cacheDir}; на пути хода загрузка запрещена (doctor/CLI)`, home: resolved, cached: false }
+  }
+  return { ok: true, reason: '', home: resolved, cached: true }
+}
+
+/**
+ * Создать локальный ONNX-провайдер. В production считает worker; fake
+ * `embedder`/`transformers` — только для тестов.
  *
  * @param {object} [options] — параметры.
  * @param {string} [options.model] — id модели.
- * @param {string} [options.model_path] — локальный путь (приоритетнее id).
- * @param {number} [options.dim] — ожидаемая размерность.
- * @param {boolean} [options.allow_download] — разрешено ли скачивание весов.
- * @param {string} [options.cache_dir] — каталог кэша модели.
- * @param {Function} [options.embedder] — готовый embedder (тесты/адаптер).
- * @param {Record<string, string | undefined>} [options.env] — окружение для NO_NETWORK.
- * @param {object} [options.transformers] — уже загруженный @xenova/transformers (тесты).
- * @param {(level: 'debug'|'info'|'warn', message: string) => void} [options.log] — лог прогресса.
- * @returns {{ kind: 'local-onnx', model: string, dim: number, embed: Function, cacheDir: string }} провайдер.
+ * @param {string} [options.model_path] — локальный путь.
+ * @param {number} [options.dim] — размерность.
+ * @param {boolean} [options.allow_download] — оставлено для конфига/CLI (на ходу загрузка запрещена).
+ * @param {string} [options.cache_dir] — кэш.
+ * @param {string} [options.home] — DSH_MEMORY_ONNX_HOME.
+ * @param {Function} [options.embedder] — тестовый embedder.
+ * @param {object} [options.transformers] — тестовый модуль.
+ * @param {Function} [options.workerFactory] — тестовая фабрика worker.
+ * @param {number} [options.timeoutMs] — таймаут сообщения worker.
+ * @param {Record<string, string | undefined>} [options.env] — окружение.
+ * @param {Function} [options.log] — лог.
+ * @returns {object} провайдер.
  */
 export function createLocalOnnxProvider({
   model = DEFAULT_ONNX_MODEL,
   model_path = '',
   dim = 384,
-  allow_download = true,
+  allow_download = false,
   cache_dir = DEFAULT_CACHE_DIR,
+  home = process.env.DSH_MEMORY_ONNX_HOME ?? '',
   embedder,
-  env = process.env,
   transformers,
+  workerFactory,
+  timeoutMs = 30_000,
+  env = process.env,
   log = () => {},
 } = {}) {
-  let resolved = embedder
   const cacheDir = expandHome(cache_dir)
+  let resolved = embedder
+  let client = null
   const source = model_path || model
 
   async function ensureEmbedder() {
     if (typeof resolved === 'function') return resolved
-    if (model_path !== '') {
-      if (!existsSync(model_path)) throw new Error(`dsh-memory-embeddings: локальная модель не найдена: ${model_path}`)
-      resolved = await loadTransformersEmbedder(model_path, { transformers, cacheDir, allowRemote: false, log, model })
+    if (transformers !== undefined) {
+      // Только тестовый путь: host не импортирует натив, модуль передан объектом.
+      resolved = await createModuleEmbedder(transformers, {
+        model,
+        source,
+        cacheDir,
+        modelPath: model_path,
+        allowRemote: allow_download === true && networkAllowed(env) && !isModelCached(cacheDir, model),
+        log,
+      })
       return resolved
     }
-
-    const cached = isModelCached(cacheDir, model)
-    const networkOk = networkAllowed(env)
-    const download = allow_download === true && networkOk
-    if (!cached && !download) {
-      const reason = !networkOk
-        ? 'DSH_MEMORY_NO_NETWORK=1 запрещает скачивание'
-        : 'allow_download=false'
-      throw new Error(`dsh-memory-embeddings: модель ${model} не найдена в ${cacheDir} и ${reason}; используется FTS5`)
+    if (client === null) {
+      client = createOnnxWorkerClient({
+        home: validateOnnxHome(home),
+        cacheDir,
+        model,
+        modelPath: model_path,
+        childFactory: workerFactory,
+        timeoutMs,
+        env,
+        log,
+      })
     }
-    if (!cached && download) log('info', `модель ${model} не найдена в кэше — скачивание в ${cacheDir} (allow_download=true)`)
-    resolved = await loadTransformersEmbedder(model, {
-      transformers,
-      cacheDir,
-      // Если модель уже в кэше, принудительно офлайн: повторный запуск не
-      // должен зависеть от сети даже при allow_download=true.
-      allowRemote: download && !cached,
-      log,
-      model,
-    })
-    if (!cached && download) log('info', `модель ${model} загружена и закэширована в ${cacheDir}`)
+    resolved = (texts) => client.embed(texts)
     return resolved
   }
 
@@ -91,7 +165,32 @@ export function createLocalOnnxProvider({
     dim,
     cacheDir,
     model_path,
+    home,
     allow_download,
+    async preflight() {
+      if (typeof embedder === 'function') return { ok: true, cached: true, runtime: 'embedder' }
+      if (transformers !== undefined) return { ok: true, cached: true, runtime: 'test-module' }
+      // Preflight выполняется в дочернем процессе; host только проверяет,
+      // что explicit home не внутри app.asar/плагина.
+      if (client === null) {
+        client = createOnnxWorkerClient({
+          home: validateOnnxHome(home),
+          cacheDir,
+          model,
+          modelPath: model_path,
+          childFactory: workerFactory,
+          timeoutMs,
+          env,
+          log,
+        })
+      }
+      return client.preflight()
+    },
+    close() {
+      client?.close()
+      client = null
+      resolved = undefined
+    },
     async embed(texts) {
       const embed = await ensureEmbedder()
       const vectors = await embed(texts)
@@ -111,99 +210,205 @@ export function createLocalOnnxProvider({
 }
 
 /**
- * Проверить, можно ли поднять local-onnx без сети/скачивания прямо сейчас
- * (для apply/doctor: зарегистрировать канал или сразу откатиться на FTS5).
+ * Скачать веса модели в cache_dir — только CLI/doctor, вне пути хода.
+ * Работает в дочернем процессе, host натив не импортирует; NO_NETWORK запрещает.
  *
- * @param {{ model?: string, model_path?: string, allow_download?: boolean, cache_dir?: string, env?: object }} options — конфиг.
- * @returns {{ ok: boolean, reason: string, cached: boolean }} статус.
+ * @param {{ home: string, cacheDir?: string, model?: string, modelPath?: string, env?: object, timeoutMs?: number, log?: Function }} options — параметры.
+ * @returns {Promise<{ ok: true }>} результат.
  */
-export function checkLocalOnnxAvailability({
+export function downloadOnnxModel({
+  home,
+  cacheDir = expandHome(DEFAULT_CACHE_DIR),
   model = DEFAULT_ONNX_MODEL,
-  model_path = '',
-  allow_download = true,
-  cache_dir = DEFAULT_CACHE_DIR,
+  modelPath = '',
   env = process.env,
+  timeoutMs = 10 * 60_000,
+  log = () => {},
 } = {}) {
-  if (model_path !== '') {
-    return existsSync(model_path)
-      ? { ok: true, reason: '', cached: true }
-      : { ok: false, reason: `локальная модель не найдена: ${model_path}`, cached: false }
-  }
-  const cacheDir = expandHome(cache_dir)
-  if (isModelCached(cacheDir, model)) return { ok: true, reason: '', cached: true }
-  if (allow_download !== true) return { ok: false, reason: `allow_download=false, модель ${model} не в кэше ${cacheDir}`, cached: false }
-  if (!networkAllowed(env)) return { ok: false, reason: `DSH_MEMORY_NO_NETWORK=1 запрещает скачивание модели ${model}`, cached: false }
-  return { ok: true, reason: '', cached: false }
-}
-
-/** Развернуть `~/` в домашний каталог. */
-function expandHome(path) {
-  if (typeof path !== 'string' || path.trim() === '') return resolve(DEFAULT_CACHE_DIR.replace(/^~(?=$|\/)/u, homedir()))
-  const value = path.trim()
-  return resolve(value.replace(/^~(?=$|\/)/u, homedir()))
-}
-
-/** Есть ли модель в кэше @xenova (проверяем типичные раскладки). */
-export function isModelCached(cacheDir, model) {
-  const candidates = [
-    join(cacheDir, ...String(model).split('/')),
-    join(cacheDir, String(model).replaceAll('/', '--')),
-  ]
-  for (const candidate of candidates) {
+  const resolvedCacheDir = expandHome(cacheDir)
+  return new Promise((resolvePromise, reject) => {
+    if (!networkAllowed(env)) {
+      reject(new Error('dsh-memory-embeddings: DSH_MEMORY_NO_NETWORK=1 запрещает скачивание модели'))
+      return
+    }
+    let resolved
     try {
-      if (existsSync(candidate) && readdirSync(candidate).length > 0) return true
+      resolved = validateOnnxHome(home)
+    } catch (error) {
+      reject(error)
+      return
+    }
+    const child = fork(fileURLToPath(new URL('./onnx-worker.js', import.meta.url)), [], {
+      execArgv: [],
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: {
+        ...env,
+        DSH_MEMORY_ONNX_HOME: resolved,
+        DSH_MEMORY_ONNX_CACHE: resolvedCacheDir,
+        DSH_MEMORY_ONNX_MODEL: model,
+        DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
+        DSH_MEMORY_ONNX_DOWNLOAD: '1',
+      },
+    })
+    const id = 1
+    let timer
+    let settled = false
+    const finish = (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      child.kill('SIGKILL')
+      if (error === null) resolvePromise({ ok: true, cacheDir: resolvedCacheDir })
+      else reject(error)
+    }
+    timer = setTimeout(() => finish(new Error(`скачивание модели не завершилось за ${timeoutMs} мс`)), timeoutMs)
+    timer.unref?.()
+    child.on('message', (message) => {
+      if (message?.type === 'progress') log('info', `скачивание модели: ${Math.round(Number(message.event?.progress) || 0)}%`)
+      if (message?.id !== id) return
+      if (message.type === 'download') {
+        if (message.ok === true) finish(null)
+        else finish(new Error(message.error ?? 'скачивание модели не удалось'))
+      }
+    })
+    child.on('error', finish)
+    child.on('exit', (code) => {
+      if (!settled && code !== 0) finish(new Error(`дочерний процесс скачивания завершился с кодом ${code}`))
+    })
+    child.send({ type: 'download', id })
+  })
+}
+
+/** Worker-клиент: host общается сообщениями, натив не импортирует. */
+function createOnnxWorkerClient({ home, cacheDir, model, modelPath, childFactory, timeoutMs = 30_000, env = process.env, log = () => {} }) {
+  const factory = childFactory ?? ((url) => fork(fileURLToPath(url), [], {
+    execArgv: [],
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: {
+      ...env,
+      DSH_MEMORY_ONNX_HOME: home,
+      DSH_MEMORY_ONNX_CACHE: cacheDir,
+      DSH_MEMORY_ONNX_MODEL: model,
+      DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
+      // Turn-child никогда не получает download-режим, даже если переменная
+      // случайно выставлена в окружении пользователя.
+      DSH_MEMORY_ONNX_DOWNLOAD: '0',
+    },
+  }))
+  let worker = null
+  let sequence = 0
+
+  const ensureWorker = () => {
+    if (worker !== null) return worker
+    worker = factory(new URL('./onnx-worker.js', import.meta.url))
+    worker.on('message', (message) => {
+      if (message?.type === 'progress') log('debug', `загрузка модели: ${Math.round(Number(message.event?.progress) || 0)}%`)
+    })
+    worker.on('error', () => { worker = null })
+    worker.on('exit', () => { worker = null })
+    return worker
+  }
+
+  const request = (message, requestTimeout = timeoutMs) => new Promise((resolvePromise, reject) => {
+    const current = ensureWorker()
+    const id = ++sequence
+    let timer
+    const cleanup = () => {
+      clearTimeout(timer)
+      current.off('message', onMessage)
+      current.off('error', onError)
+      current.off('exit', onExit)
+    }
+    const onMessage = (reply) => {
+      if (reply?.id !== id) return
+      cleanup()
+      if (reply.ok === true) resolvePromise(reply)
+      else reject(new Error(reply?.error ?? 'ONNX worker error'))
+    }
+    const onError = (error) => { cleanup(); worker = null; reject(error) }
+    const onExit = (code) => { cleanup(); worker = null; reject(new Error(`ONNX worker завершился с кодом ${code}`)) }
+    current.on('message', onMessage)
+    current.on('error', onError)
+    current.on('exit', onExit)
+    timer = setTimeout(() => {
+      cleanup()
+      worker?.kill('SIGKILL')
+      worker = null
+      reject(new Error(`ONNX worker не ответил за ${requestTimeout} мс`))
+    }, requestTimeout)
+    timer.unref?.()
+    current.send({ ...message, id })
+  })
+
+  return {
+    close() {
+      worker?.kill('SIGKILL')
+      worker = null
+    },
+    async preflight() {
+      const reply = await request({ type: 'preflight' })
+      return reply.result
+    },
+    async embed(texts) {
+      const reply = await request({ type: 'embed', texts })
+      if (!Array.isArray(reply.vectors)) throw new Error('ONNX worker не вернул векторы')
+      return reply.vectors
+    },
+  }
+}
+
+/** Тестовый прямой модуль (никогда не используется в production). */
+async function createModuleEmbedder(module, { model, source, cacheDir, modelPath, allowRemote, log }) {
+  const pipeline = module.pipeline ?? module.default?.pipeline
+  if (typeof pipeline !== 'function') throw new Error('@xenova/transformers не экспортирует pipeline')
+  if (module.env !== undefined) {
+    module.env.cacheDir = cacheDir
+    module.env.allowRemoteModels = allowRemote === true
+    module.env.allowLocalModels = true
+  }
+  const extractor = await pipeline('feature-extraction', modelPath || source, {
+    progress_callback: (event) => {
+      if (event?.status === 'progress') log('debug', `загрузка модели ${model}: ${Math.round(Number(event.progress) || 0)}%`)
+    },
+  })
+  return async (texts) => {
+    const output = await extractor(texts, { pooling: 'mean', normalize: true })
+    const data = output?.data ?? output
+    if (!Array.isArray(data) && !(data instanceof Float32Array)) throw new Error('локальная модель вернула неожиданный формат')
+    const values = Array.from(data)
+    const size = Math.max(1, Math.floor(values.length / texts.length))
+    return texts.map((_, index) => Float32Array.from(values.slice(index * size, (index + 1) * size)))
+  }
+}
+
+/** Найти package.json @xenova/transformers в home. */
+export function findRuntimePackage(home) {
+  for (const candidate of [join(home, 'node_modules', '@xenova', 'transformers'), join(home, '@xenova', 'transformers'), home]) {
+    if (existsSync(join(candidate, 'package.json'))) return candidate
+  }
+  return null
+}
+
+/** Есть ли модель в кэше @xenova (типичные раскладки). */
+export function isModelCached(cacheDir, model) {
+  if (typeof cacheDir !== 'string' || typeof model !== 'string') return false
+  for (const candidate of [join(cacheDir, ...model.split('/')), join(cacheDir, model.replaceAll('/', '--'))]) {
+    try {
+      if (existsSync(candidate) && (requireDirectoryNonEmpty(candidate))) return true
     } catch {
-      // битый/недоступный кэш — считаем, что модели нет
+      // битый кэш — считаем отсутствующим
     }
   }
   return false
 }
 
-/**
- * Лениво загрузить `@xenova/transformers` и собрать embedder.
- *
- * @param {string} source — id/локальный путь модели.
- * @param {{ transformers?: object, cacheDir: string, allowRemote: boolean, log?: Function, model?: string }} options — загрузка.
- * @returns {Promise<(texts: string[]) => Promise<Float32Array[]>>} embedder.
- */
-async function loadTransformersEmbedder(source, { transformers, cacheDir, allowRemote, log = () => {}, model = source }) {
-  let module = transformers
-  if (module === undefined) {
-    try {
-      module = await import('@xenova/transformers')
-    } catch {
-      throw new Error('dsh-memory-embeddings: local-onnx требует @xenova/transformers; канал выключен, используется FTS5')
-    }
-  }
-  const pipeline = module.pipeline ?? module.default?.pipeline
-  if (typeof pipeline !== 'function') {
-    throw new Error('dsh-memory-embeddings: @xenova/transformers не экспортирует pipeline')
-  }
-  if (module.env !== undefined) {
-    // Кэш нужен только для скачивания; локальный model_path не требует
-    // создания ~/.dsh/... (и не должен падать в read-only окружении).
-    if (allowRemote === true) mkdirSync(cacheDir, { recursive: true })
-    module.env.cacheDir = cacheDir
-    module.env.allowRemoteModels = allowRemote === true
-    module.env.allowLocalModels = true
-  }
-  const progress = (event) => {
-    if (event?.status === 'progress') {
-      const percent = Number(event.progress)
-      log('debug', `загрузка модели ${model}: ${Number.isFinite(percent) ? `${Math.round(percent)}%` : '…'}`)
-    } else if (event?.status === 'done') {
-      log('debug', `файл модели ${model} готов`)
-    }
-  }
-  const extractor = await pipeline('feature-extraction', source, { progress_callback: progress })
-  return async (texts) => {
-    const output = await extractor(texts, { pooling: 'mean', normalize: true })
-    const data = output?.data ?? output
-    if (!Array.isArray(data) && !(data instanceof Float32Array)) {
-      throw new Error('dsh-memory-embeddings: локальная модель вернула неожиданный формат')
-    }
-    const values = Array.from(data)
-    const size = Math.max(1, Math.floor(values.length / texts.length))
-    return texts.map((_, index) => Float32Array.from(values.slice(index * size, (index + 1) * size)))
-  }
+import { readdirSync } from 'node:fs'
+function requireDirectoryNonEmpty(path) {
+  return readdirSync(path).length > 0
+}
+
+/** Развернуть `~/`. */
+function expandHome(path) {
+  if (typeof path !== 'string' || path.trim() === '') return resolve(homedir(), '.dsh', 'memory', 'models')
+  return resolve(path.trim().replace(/^~(?=$|\/)/u, homedir()))
 }

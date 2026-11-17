@@ -9,8 +9,9 @@
 > `ctx.tools`) с TTL и метриками, инъекция top-k, мягкий каскад L1→L2→L3,
 > верификация. **Локальный RAG — по умолчанию**: пакет
 > `@vkozachek/dsh-memory-embeddings` включает локальную ONNX-модель
-> (`multilingual-e5-small`), веса скачиваются при первом запуске в
-> `~/.dsh/memory/models` и дальше работают офлайн; облачные провайдеры — опция.
+> (`multilingual-e5-small`) в дочернем процессе при явном `DSH_MEMORY_ONNX_HOME`;
+> веса заранее в `~/.dsh/memory/models` (скачивание — `doctor --download`, на пути хода запрещено);
+> облачные провайдеры — опция.
 > Роутер L2→L3 и диспетчер ролей реализованы за флагами: приёмка —
 > [`docs/dispatcher-calibration.md`](docs/dispatcher-calibration.md), дизайн —
 > [`docs/router-design.md`](docs/router-design.md), [`docs/roles-design.md`](docs/roles-design.md).
@@ -46,11 +47,12 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 - планируется позже (вне фазы 0): `dsh-memory doctor` (путь БД, namespace,
   файлы/чанки, отсеянные секреты) и `dsh-memory index --dry-run`;
 - векторы в основной пакет не входят: отдельный
-  `@vkozachek/dsh-memory-embeddings` включает локальный RAG по умолчанию
-  (multilingual-e5-small, веса скачиваются в `~/.dsh/memory/models` при первом
-  использовании), облачные провайдеры — опция; дизайн и границы доверия —
-  [docs/embeddings-design.md](docs/embeddings-design.md), приёмка локального
-  RAG — [docs/benchmark-local-rag.md](docs/benchmark-local-rag.md).
+  `@vkozachek/dsh-memory-embeddings` включает локальный RAG по умолчанию при
+  явном `DSH_MEMORY_ONNX_HOME` с `@xenova/transformers` (вне app.asar/плагина);
+  модель считается в дочернем процессе, веса заранее в кэше (`~/.dsh/memory/models`),
+  скачивание — CLI/doctor, не на пути хода. Облачные провайдеры — опция; дизайн
+  и границы доверия — [docs/embeddings-design.md](docs/embeddings-design.md),
+  приёмка локального RAG — [docs/benchmark-local-rag.md](docs/benchmark-local-rag.md).
 
 ### Первый запрос
 
@@ -324,8 +326,8 @@ Write-back роли (`memory_writeRole`) идёт только `draft` с `autho
 Опциональный пакет
 [`packages/dsh-memory-embeddings`](packages/dsh-memory-embeddings/README.md)
 включает локальный RAG по умолчанию: `Xenova/multilingual-e5-small` через
-ONNX/WASM, веса скачиваются при первом использовании в
-`~/.dsh/memory/models` (явное `allow_download:true`) и дальше работают офлайн.
+ONNX/WASM; веса заранее в `~/.dsh/memory/models`, скачивание — CLI/doctor
+(`doctor --download`), на пути хода загрузка запрещена; дальше офлайн.
 Пакет хранит векторы в SQLite BLOB и добавляет гибридный RRF BM25 + косинус
 через `memory.registerSearchChannel`; облачные OpenAI-совместимые/Ollama
 провайдеры — опция. Основной пакет не получает сетевой код; весь egress — в
@@ -367,7 +369,7 @@ async-каналы пропускает.
 - локальный RAG включён в отдельном пакете эмбеддингов; без него поиск — FTS5;
 - своего интерфейса нет — всё живёт в инструментах и плагинах DSH.
 
-Приватность: индекс локальный; основной пакет сеть не использует. Опциональный пакет эмбеддингов скачивает веса локальной модели при первом использовании, дальше работает офлайн; облачные провайдеры — опция, `DSH_MEMORY_NO_NETWORK=1` запрещает egress/скачивание. Исключаются файлы `*.env`,
+Приватность: индекс локальный; основной пакет сеть не использует. Опциональный пакет эмбеддингов использует заранее подготовленный кэш весов (`doctor --download`), на пути хода загрузка запрещена; дальше работает офлайн. Облачные провайдеры — опция, `DSH_MEMORY_NO_NETWORK=1` запрещает egress/скачивание. Исключаются файлы `*.env`,
 `*secret*`, `*credential*`, `.git-credentials` и ключи, опознаваемые **по форме**:
 PEM-заголовок в начале строки (`-----BEGIN … PRIVATE KEY-----`), `ghp_` + 36
 символов, `sk-` + 48 символов, `AKIA` + 16 заглавных. Голые упоминания маркеров и

@@ -469,7 +469,7 @@ test('local-onnx с отсутствующей локальной моделью
     model_path: '/tmp/does-not-exist-onnx',
     env: { DSH_MEMORY_NO_NETWORK: '1' },
   })
-  await assert.rejects(() => provider.embed(['текст']), /локальная модель не найдена/)
+  await assert.rejects(() => provider.embed(['текст']), /DSH_MEMORY_ONNX_HOME|локальная модель не найдена/)
   assert.equal(fetched, 0)
 })
 

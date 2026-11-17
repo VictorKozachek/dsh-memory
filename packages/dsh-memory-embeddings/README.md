@@ -2,8 +2,9 @@
 
 Опциональный пакет к [`dsh-memory`](../../README.md): локальные или
 API-эмбеддинги и гибридный поиск (BM25 + косинус). Основной пакет остаётся без
-сети, ключей и провайдеров; **по умолчанию пакет выключен**, поиск — чистый
-FTS5.
+сети, ключей и провайдеров; локальный RAG включён по умолчанию, но требует
+явного `DSH_MEMORY_ONNX_HOME` с установленным `@xenova/transformers`; без него
+поиск — чистый FTS5.
 
 ## Установка
 
@@ -11,6 +12,22 @@ FTS5.
 `dsh plugin --profile <имя> add dsh-memory-embeddings` (или установка из
 локального пути/пакета). Он монтируется после `dsh-memory` и использует сервис
 `memory` (`storeFor`, `registerSearchChannel`).
+
+## ONNX-рантайм
+
+`provider: local-onnx` не импортирует натив в host: модель считает отдельный дочерний процесс из
+`DSH_MEMORY_ONNX_HOME`. Установите рантайм вне app.asar/плагина и заранее
+скачайте веса (CLI/doctor; на пути хода загрузка запрещена):
+
+```bash
+npm install --prefix ~/dsh-onnx-runtime @xenova/transformers@2.17.2
+DSH_MEMORY_ONNX_HOME=~/dsh-onnx-runtime dsh-memory-embeddings doctor --download --config ...
+# веса — в cache_dir; далее поиск работает офлайн
+```
+
+При отсутствии home/кэша — warn и FTS5; crash/timeout дочернего процесса хост не роняет.
+`model_path` задаёт готовый локальный артефакт; `allow_download` относится к
+CLI/doctor, на ходе игнорируется.
 
 ## Конфиг
 
@@ -55,13 +72,13 @@ dsh-memory-embeddings:
   используются; это baseline, а не нейросетевая модель (ONNX/Ollama — отдельные
   провайдеры/открытый вопрос 021). Векторы лежат в SQLite BLOB, косинус —
   brute-force.
-- `provider: local-onnx` — локальная модель через `@xenova/transformers`
-  (опциональная зависимость). По умолчанию `Xenova/multilingual-e5-small`:
-  первый запуск скачивает веса в `cache_dir` (`allow_download:true`, прогресс в
-  лог), повторный работает офлайн. `model_path` задаёт готовый локальный
-  артефакт. `DSH_MEMORY_NO_NETWORK=1` запрещает скачивание, но скачанная модель
-  работает; `allow_download:false` без кэша — warn и FTS5. Битый/отсутствующий
-  артефакт не роняет профиль.
+- `provider: local-onnx` — локальная модель **в дочернем процессе**; host не
+  импортирует `@xenova/transformers`/onnxruntime/sharp. Рантайм берётся только
+  из `DSH_MEMORY_ONNX_HOME` (путь внутри app.asar/плагина отвергается). По
+  умолчанию `Xenova/multilingual-e5-small`: веса должны быть уже в `cache_dir`
+  (скачивание — CLI/doctor, не на пути хода), `model_path` — готовый локальный
+  артефакт. `DSH_MEMORY_NO_NETWORK=1`/`allow_download:false` без кэша — warn и
+  FTS5; ошибка/таймаут/crash дочернего процесса не роняют host.
 - `provider: openai-compatible` — `POST {base_url}/embeddings`; ключ читается из
   `env[api_key_env]`, в БД/логи/ошибки не попадает; ошибки редактируются.
 - `provider: ollama` — локальный Ollama (`http://127.0.0.1:11434` по умолчанию).
@@ -73,8 +90,9 @@ dsh-memory-embeddings:
 
 ## Требования для local-onnx
 
-`@xenova/transformers` — optionalDependency пакета (может не установиться на
-экзотической платформе); веса скачиваются при первом `embed` в `cache_dir`.
+`@xenova/transformers` — не зависимость пакета: устанавливается в явный
+DSH_MEMORY_ONNX_HOME (вне app.asar/плагина); веса заранее скачиваются в
+`cache_dir` через `doctor --download`, на пути хода загрузка запрещена.
 Для текстового pipeline `sharp` не используется, но если импорт
 `@xenova/transformers` падает на нативном `sharp`, установите совместимый
 `sharp` под платформу или задайте `model_path` с готовым артефактом.
@@ -88,8 +106,9 @@ dsh-memory-embeddings:
 
 ## Ограничения этой версии
 
-- Модель и кэш не входят в npm-пакет; `@xenova/transformers` — optional
-  dependency. Первая загрузка требует сети и явного `allow_download:true`.
+- Модель и кэш не входят в npm-пакет; `@xenova/transformers` не является
+  зависимостью пакета — только явный `DSH_MEMORY_ONNX_HOME`. Веса готовятся
+  заранее через `doctor --download` (CLI), на пути хода загрузка запрещена.
 - Для локального провайдера канал синхронный; для API/Ollama — асинхронный:
   `searchMemoryAsync`/`buildMemoryBlockAsync` (hook хода) досчитывают векторы,
   считают embedding запроса и добавляют косинус к RRF. Синхронный
