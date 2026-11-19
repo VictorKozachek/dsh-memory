@@ -274,3 +274,22 @@ test('async-инъекция: AbortSignal прерывает канал и не 
   const again = await buildMemoryBlockAsync(store, 'каскад', { env: {}, signal: undefined })
   assert.ok(again)
 })
+
+test('адаптивный бюджет: repeat/high hit-rate уменьшают top-k и сниппет, потолок 600', (t) => {
+  const store = tempStore(t)
+  for (let index = 0; index < 5; index += 1) {
+    addEntry(store, { title: `Каскад ${index}`, text: `каскад L0 L1 L2 L3 ${'подробности '.repeat(80)}` })
+  }
+  const normal = buildMemoryBlock(store, 'каскад', { env: {} })
+  const repeat = buildMemoryBlock(store, 'каскад', { env: {}, repeat: true })
+  const high = buildMemoryBlock(store, 'каскад', { env: {}, hitRate: 1 })
+  assert.ok(normal.block)
+  assert.equal(repeat.adaptive.reason, 'repeat')
+  assert.equal(repeat.adaptive.topK, 2)
+  assert.equal(repeat.adaptive.snippetChars, 150)
+  assert.ok(repeat.included <= 2)
+  assert.equal(high.adaptive.reason, 'high_hit_rate')
+  assert.equal(high.adaptive.topK, 2)
+  const capped = buildMemoryBlock(store, 'каскад', { env: {}, tokenBudget: 10_000 })
+  assert.ok(capped.tokens <= INJECT_TOKEN_BUDGET)
+})
