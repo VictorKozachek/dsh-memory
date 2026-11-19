@@ -379,7 +379,7 @@ test('ход с висящим каналом: бюджет inject.budget_ms, х
 })
 
 test('cascade.enabled: ANSWER L2 уходит в ход, L3 host не вызывается, draft/route >0', async (t) => {
-  const { listener, dbDir, namespace } = setupHook(t, {
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
     config: { cascade: { enabled: true } },
     cascadeProviders: { l2: () => ({ answer: 'ANSWER: 42', tokensSavedEstimate: 7 }) },
   })
@@ -390,9 +390,17 @@ test('cascade.enabled: ANSWER L2 уходит в ход, L3 host не вызыв
     step: 1,
     signal: { aborted: false },
   })
-  assert.equal(decision.messages.length, 1)
-  assert.match(decision.messages[0].source.kind, /^plugin:dsh-memory/u)
-  assert.match(decision.messages[0].content[0].text, /^42$/u)
+  assert.equal(decision.messages.length, 0)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  assert.ok(stream, 'llm/stream перехватчик должен быть зарегистрирован')
+  let l3Streams = 0
+  const options = { messages: [{ role: 'user', content: [{ type: 'text', text: 'сколько будет шесть умножить на семь?' }] }] }
+  // AgentLoop вызывает waterfall синхронно и сразу делает for await; проверяем тот же протокол.
+  const iterable = stream.handler(options, () => { l3Streams += 1; return (async function* () {})() })
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.equal(text, '42')
+  assert.equal(l3Streams, 0, 'L3-адаптер не должен вызываться при ANSWER L2')
   const store = openStore({ dbPath: dbDir, namespace })
   t.after(() => store.close())
   const draft = store.database.prepare("SELECT * FROM entries WHERE kind = 'answer' AND status = 'draft'").get()
@@ -451,7 +459,7 @@ test('cascade live: host llm.stream ANSWER уходит в ход', async (t) =>
       })()
     },
   }
-  const { listener, dbDir } = setupHook(t, { config: { cascade: { enabled: true } }, llm })
+  const { ctx, listener, dbDir } = setupHook(t, { config: { cascade: { enabled: true } }, llm })
   const decision = await runHook(listener, {
     agent: mockAgent({ cwd: dbDir }),
     messages: [userMessage('простой вопрос')],
@@ -459,8 +467,15 @@ test('cascade live: host llm.stream ANSWER уходит в ход', async (t) =>
     step: 1,
     signal: { aborted: false },
   })
-  assert.equal(decision.messages.length, 1)
-  assert.match(decision.messages[0].content[0].text, /живой L2/u)
+  assert.equal(decision.messages.length, 0)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  const iterable = stream.handler(
+    { messages: [{ role: 'user', content: [{ type: 'text', text: 'простой вопрос' }] }] },
+    () => { throw new Error('L3 не должен вызываться') },
+  )
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.match(text, /живой L2/u)
 })
 
 test('L3 host: ответ из agent/assistant-stream сохраняется как draft cascade:L3', async (t) => {
