@@ -109,7 +109,7 @@ status, confidence, score }]` — the full document text never leaves the store.
 | L3 | the main model from the session settings, only on `NO_ANSWER` | full price |
 
 **Cascade rule.** Before any model answer, search memory (`memory_search`, L1).
-On a miss, use the `triage` preset (L2: cheap `deepseek-v4-flash` model,
+On a miss, use the `triage` preset (L2: cheap `deepseek-flash` model,
 `ANSWER | NO_ANSWER` contract; markers are recognized with trailing punctuation,
 so `NO_ANSWER.` is a refusal, not an answer). On `NO_ANSWER`, call the main
 model (L3). An L2/L3
@@ -245,7 +245,7 @@ dsh-memory:
   cascade:
     enabled: false                                 # soft cascade L1 -> L2 (triage) -> L3
     preset: triage                                 # presets/triage.json: cheap model, ANSWER | NO_ANSWER
-    model: ""                                      # overrides the preset model (deepseek-v4-flash)
+    model: ""                                      # overrides the preset model (deepseek-flash)
     max_tokens: 300
     write_back: true                               # L2/L3 answer -> memory_write (draft with a source)
 ```

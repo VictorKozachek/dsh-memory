@@ -72,7 +72,7 @@ function tempDir(t, prefix = 'dsh-memory-hook-') {
 }
 
 /** Зарегистрировать хук на мок-контексте. */
-function setupHook(t, { entries = [{}], config = {}, env = {}, tokenMeter } = {}) {
+function setupHook(t, { entries = [{}], config = {}, env = {}, tokenMeter, cascadeProviders = null, llm = null } = {}) {
   const dbDir = tempDir(t)
   const namespace = 'demo'
   seedStore(dbDir, namespace, entries)
@@ -87,6 +87,8 @@ function setupHook(t, { entries = [{}], config = {}, env = {}, tokenMeter } = {}
       ...config,
     },
     env,
+    ...(cascadeProviders === null ? {} : { cascadeProviders }),
+    ...(llm === null ? {} : { llm }),
   })
   t.after(() => hook?.close())
   const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
@@ -373,4 +375,89 @@ test('ход с висящим каналом: бюджет inject.budget_ms, х
   const elapsed = performance.now() - started
   assert.equal(decision.messages.length, 0)
   assert.ok(elapsed < 300, `ход ждал ${elapsed.toFixed(0)} мс`)
+})
+
+test('cascade.enabled: ANSWER L2 уходит в ход, L3 host не вызывается, draft/route >0', async (t) => {
+  const { listener, dbDir, namespace } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => ({ answer: 'ANSWER: 42', tokensSavedEstimate: 7 }) },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сколько будет шесть умножить на семь?')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 1)
+  assert.match(decision.messages[0].source.kind, /^plugin:dsh-memory/u)
+  assert.match(decision.messages[0].content[0].text, /^42$/u)
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const draft = store.database.prepare("SELECT * FROM entries WHERE kind = 'answer' AND status = 'draft'").get()
+  assert.ok(draft, 'L2 write-back должен создать draft')
+  assert.equal(draft.confidence, 0.5)
+  assert.equal(draft.author, 'cascade:L2')
+  const route = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2')
+  assert.ok(route)
+  assert.ok(route.payload.tokens_saved_estimate > 0)
+})
+
+test('cascade.enabled: NO_ANSWER/ошибка L2 → ход без плагина, host L3 получает управление', async (t) => {
+  for (const l2 of [
+    () => 'NO_ANSWER',
+    () => { throw new Error('provider down') },
+    () => ({ answer: 'NO_ANSWER' }),
+  ]) {
+    const { listener, dbDir } = setupHook(t, {
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2 },
+    })
+    const decision = await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('сложный вопрос')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    assert.equal(decision.messages.length, 0)
+  }
+})
+
+test('cascade.enabled=false: L2-провайдер не вызывается (регресс)', async (t) => {
+  let called = 0
+  const { listener, dbDir } = setupHook(t, {
+    config: { cascade: { enabled: false } },
+    cascadeProviders: { l2: () => { called += 1; return 'ANSWER: nope' } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('вопрос')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(called, 0)
+  assert.equal(decision.messages.length, 0)
+})
+
+test('cascade live: host llm.stream ANSWER уходит в ход', async (t) => {
+  const llm = {
+    stream() {
+      return (async function* stream() {
+        yield { type: 'text-delta', index: 0, text: 'ANSWER: живой L2' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+  const { listener, dbDir } = setupHook(t, { config: { cascade: { enabled: true } }, llm })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('простой вопрос')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 1)
+  assert.match(decision.messages[0].content[0].text, /живой L2/u)
 })
