@@ -259,6 +259,10 @@ dsh-memory:
 вопроса/высокий hit-rate уменьшают top-k и сниппет, жёсткий потолок — 600
 токенов на ход.
 
+`dsh-memory doctor` показывает размер БД и число записей по namespace;
+`doctor --maintain` удаляет stale по TTL и делает VACUUM по порогу. Реальный
+замер на копии `~/.dsh/memory` — [docs/live-memory-retention.md](docs/live-memory-retention.md).
+
 Пресет `triage` — это дескриптор каскада (`presets/triage.json`: дешёвая модель,
 контракт `ANSWER | NO_ANSWER`, `max_tokens`), а не DSH agent preset: маршрутизацией
 управляет `lib/cascade.js`, включение — секцией `cascade` выше. После ответа L2/L3

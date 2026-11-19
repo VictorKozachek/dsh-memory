@@ -481,4 +481,15 @@ test('лимиты per-workspace: max_files/max_bytes ограничивают �
   const byBytes = indexWorkspace({ workspace: root, store, maxFiles: 10, maxBytes: 10 })
   assert.equal(byBytes.files, 0)
   assert.match(byBytes.limited.reason, /лимит байт/u)
+
+  // Старый индекс больше нового cap: файлы сверх cap не должны стать stale.
+  const fullDir = tempDir(t)
+  const full = openStore({ dbPath: fullDir, namespace: 'demo' })
+  t.after(() => full.close())
+  writeFile(root, 'd.md', '# D\n\n## Раздел\n\nтекст D\n')
+  indexWorkspace({ workspace: root, store: full })
+  const narrowed = indexWorkspace({ workspace: root, store: full, maxFiles: 2 })
+  assert.equal(narrowed.removed.length, 0)
+  assert.equal(narrowed.limitedSkipped, 2)
+  assert.equal(full.searchEntries('текст D').length, 1, 'чанки сверх cap должны остаться')
 })
