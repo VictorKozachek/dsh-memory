@@ -253,6 +253,10 @@ dsh-memory:
 
 Переменные окружения: `DSH_MEMORY_DB`, `DSH_MEMORY_INJECT`, `DSH_MEMORY_TOP_K`.
 
+Инъекция дедуплицируется по hash блока в последних сообщениях сессии; повтор
+вопроса/высокий hit-rate уменьшают top-k и сниппет, жёсткий потолок — 600
+токенов на ход.
+
 Пресет `triage` — это дескриптор каскада (`presets/triage.json`: дешёвая модель,
 контракт `ANSWER | NO_ANSWER`, `max_tokens`), а не DSH agent preset: маршрутизацией
 управляет `lib/cascade.js`, включение — секцией `cascade` выше. После ответа L2/L3

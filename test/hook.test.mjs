@@ -530,3 +530,46 @@ test('L3 host: ответ из agent/assistant-stream сохраняется к�
   assert.equal(draft.confidence, 0.6)
   assert.equal(draft.text, 'ответ основной модели')
 })
+
+test('дедупликация: тот же блок в недавних сообщениях не инжектится повторно; новый запрос — инжектится', async (t) => {
+  const { listener, dbDir, namespace, ctx } = setupHook(t, {
+    entries: [
+      { title: 'Память проекта', text: 'память проекта хранит проверенные знания', sourcePath: 'docs/memory.md' },
+      { title: 'Хранилище', text: 'хранилище данных живёт в sqlite', sourcePath: 'docs/storage.md' },
+    ],
+  })
+  const first = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(first.messages.length, 1)
+  const previous = first.messages[0]
+
+  const second = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir, events: [{ type: 'user/message', data: previous }] }),
+    messages: [userMessage('память проекта')],
+    turn: 2,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(second.messages.length, 0, 'дубликат блока не должен инжектиться')
+
+  const third = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('хранилище данных')],
+    turn: 3,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(third.messages.length, 1, 'изменённый запрос должен получить инъекцию')
+  assert.notEqual(third.messages[0].content[0].text, previous.content[0].text)
+
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const metrics = store.listMetrics({ event: 'search' })
+  assert.ok(metrics.some((row) => row.payload.deduped === true), 'метрика deduped не записана')
+  assert.ok(ctx)
+})
