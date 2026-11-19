@@ -349,6 +349,7 @@ test('storeFor из apply: хук использует общий store и не 
 })
 
 test('ход с висящим каналом: бюджет inject.budget_ms, ход не ждёт провайдера', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const dbDir = tempDir(t)
   seedStore(dbDir, 'demo', [{}])
   const ctx = mockContext()
@@ -364,17 +365,17 @@ test('ход с висящим каналом: бюджет inject.budget_ms, х
   })
   t.after(() => hook?.close())
   const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
-  const started = performance.now()
-  const decision = await runHook(listener, {
+  const pending = runHook(listener, {
     agent: mockAgent({ cwd: dbDir }),
     messages: [userMessage('память проекта')],
     turn: 1,
     step: 1,
     signal: { aborted: false },
   })
-  const elapsed = performance.now() - started
+  await new Promise((resolve) => setImmediate(resolve))
+  t.mock.timers.tick(51)
+  const decision = await pending
   assert.equal(decision.messages.length, 0)
-  assert.ok(elapsed < 300, `ход ждал ${elapsed.toFixed(0)} мс`)
 })
 
 test('cascade.enabled: ANSWER L2 уходит в ход, L3 host не вызывается, draft/route >0', async (t) => {
