@@ -20,31 +20,31 @@ L0/L1, делит на подтемы, раздаёт ролям, собирае
 roles:
   - name: developer
     prompt: "Ты разработчик проекта; реализуй, отлаживай, объясняй код."
-    model: deepseek-v4-flash
+    model: deepseek-flash
     namespace: project-memory
     responsibilities: ["реализация", "отладка", "рефакторинг"]
     priority: 20
   - name: reviewer
     prompt: "Ты строгий ревьювер; проверяй код developer, не правя его."
-    model: deepseek-v4-flash
+    model: deepseek-flash
     namespace: project-memory
     responsibilities: ["ревью кода", "замечания"]
     priority: 10
   - name: tester
     prompt: "Ты тестировщик; проверяй поведение и регрессии."
-    model: deepseek-v4-flash
+    model: deepseek-flash
     namespace: project-memory
     responsibilities: ["тесты", "регрессии"]
     priority: 10
   - name: designer
     prompt: "Ты дизайнер интерфейсов и UX."
-    model: deepseek-v4-flash
+    model: deepseek-flash
     namespace: project-memory
     responsibilities: ["UX", "интерфейсы"]
     priority: 30
   - name: scientist
     prompt: "Ты специалист по физике, математике и химии."
-    model: deepseek-v4-flash
+    model: deepseek-flash
     namespace: project-memory
     responsibilities: ["физика", "математика", "химия"]
     priority: 30

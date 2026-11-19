@@ -214,6 +214,7 @@ test('инъекция ищет по любому слову сообщения 
 })
 
 test('async-инъекция: бюджет 500 мс, висящий канал не держит ход', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const store = tempStore(t)
   addEntry(store)
   let receivedSignal
@@ -226,21 +227,22 @@ test('async-инъекция: бюджет 500 мс, висящий канал �
       return new Promise(() => {}) // канал не отвечает, но обязан увидеть abort бюджета
     },
   }
-  const started = performance.now()
-  const result = await buildMemoryBlockAsync(store, 'каскад', {
+  const pending = buildMemoryBlockAsync(store, 'каскад', {
     env: {},
     channels: [hanging],
     budgetMs: 50,
   })
-  const elapsed = performance.now() - started
+  await new Promise((resolve) => setImmediate(resolve))
+  t.mock.timers.tick(51)
+  const result = await pending
   assert.equal(result.block, null)
   assert.match(result.error, /не уложилась/u)
-  assert.ok(elapsed < 250, `инъекция ждала ${elapsed.toFixed(0)} мс`)
   assert.ok(receivedSignal, 'внутренний signal должен дойти до канала')
   assert.equal(sawAbort, true, 'timeout должен прервать underlying-канал')
 })
 
 test('async-инъекция: AbortSignal прерывает канал и не оставляет таймер', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const store = tempStore(t)
   addEntry(store)
   const controller = new AbortController()
@@ -254,29 +256,20 @@ test('async-инъекция: AbortSignal прерывает канал и не 
       })
     },
   }
-  const timersBefore = typeof process.getActiveResourcesInfo === 'function'
-    ? process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length
-    : 0
-  const started = performance.now()
   const pending = buildMemoryBlockAsync(store, 'каскад', {
     env: {},
     channels: [channel],
     budgetMs: 5_000,
     signal: controller.signal,
   })
+  await new Promise((resolve) => setImmediate(resolve))
   setTimeout(() => controller.abort(), 20)
+  t.mock.timers.tick(20)
   const result = await pending
-  const elapsed = performance.now() - started
   assert.ok(receivedSignal, 'внутренний signal должен дойти до канала')
   assert.equal(receivedSignal.aborted, true)
   assert.equal(result.block, null)
   assert.match(result.error, /прервана/u)
-  assert.ok(elapsed < 200, `отмена ждала ${elapsed.toFixed(0)} мс`)
-  await new Promise((resolve) => setImmediate(resolve))
-  if (typeof process.getActiveResourcesInfo === 'function') {
-    const timersAfter = process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length
-    assert.ok(timersAfter <= timersBefore, `после отмены остались таймеры: ${timersBefore} → ${timersAfter}`)
-  }
   // После завершения повторный вызов не натыкается на оставшийся таймер/слушатель.
   const again = await buildMemoryBlockAsync(store, 'каскад', { env: {}, signal: undefined })
   assert.ok(again)

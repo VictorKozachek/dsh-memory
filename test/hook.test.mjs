@@ -72,7 +72,7 @@ function tempDir(t, prefix = 'dsh-memory-hook-') {
 }
 
 /** Зарегистрировать хук на мок-контексте. */
-function setupHook(t, { entries = [{}], config = {}, env = {}, tokenMeter } = {}) {
+function setupHook(t, { entries = [{}], config = {}, env = {}, tokenMeter, cascadeProviders = null, llm = null } = {}) {
   const dbDir = tempDir(t)
   const namespace = 'demo'
   seedStore(dbDir, namespace, entries)
@@ -87,6 +87,8 @@ function setupHook(t, { entries = [{}], config = {}, env = {}, tokenMeter } = {}
       ...config,
     },
     env,
+    ...(cascadeProviders === null ? {} : { cascadeProviders }),
+    ...(llm === null ? {} : { llm }),
   })
   t.after(() => hook?.close())
   const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
@@ -347,6 +349,7 @@ test('storeFor из apply: хук использует общий store и не 
 })
 
 test('ход с висящим каналом: бюджет inject.budget_ms, ход не ждёт провайдера', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const dbDir = tempDir(t)
   seedStore(dbDir, 'demo', [{}])
   const ctx = mockContext()
@@ -362,15 +365,168 @@ test('ход с висящим каналом: бюджет inject.budget_ms, х
   })
   t.after(() => hook?.close())
   const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
-  const started = performance.now()
-  const decision = await runHook(listener, {
+  const pending = runHook(listener, {
     agent: mockAgent({ cwd: dbDir }),
     messages: [userMessage('память проекта')],
     turn: 1,
     step: 1,
     signal: { aborted: false },
   })
-  const elapsed = performance.now() - started
+  await new Promise((resolve) => setImmediate(resolve))
+  t.mock.timers.tick(51)
+  const decision = await pending
   assert.equal(decision.messages.length, 0)
-  assert.ok(elapsed < 300, `ход ждал ${elapsed.toFixed(0)} мс`)
+})
+
+test('cascade.enabled: ANSWER L2 уходит в ход, L3 host не вызывается, draft/route >0', async (t) => {
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => ({ answer: 'ANSWER: 42', tokensSavedEstimate: 7 }) },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сколько будет шесть умножить на семь?')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 0)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  assert.ok(stream, 'llm/stream перехватчик должен быть зарегистрирован')
+  let l3Streams = 0
+  const original = { id: 'user-1', role: 'user', content: [{ type: 'text', text: 'сколько будет шесть умножить на семь?' }], source: { kind: 'user' } }
+  const runtimeContext = { id: 'runtime-context', role: 'user', content: [{ type: 'text', text: 'runtime context: cwd=...' }], source: { kind: 'plugin:@deepseek-ai/dsh-system-prompt' } }
+  const options = { messages: [original, runtimeContext] }
+  // AgentLoop вызывает waterfall синхронно и сразу делает for await; проверяем тот же протокол.
+  const iterable = stream.handler(options, () => { l3Streams += 1; return (async function* () {})() })
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.equal(text, '42')
+  assert.equal(l3Streams, 0, 'L3-адаптер не должен вызываться при ANSWER L2')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const draft = store.database.prepare("SELECT * FROM entries WHERE kind = 'answer' AND status = 'draft'").get()
+  assert.ok(draft, 'L2 write-back должен создать draft')
+  assert.equal(draft.confidence, 0.5)
+  assert.equal(draft.author, 'cascade:L2')
+  const route = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2')
+  assert.ok(route)
+  assert.ok(route.payload.tokens_saved_estimate > 0)
+})
+
+test('cascade.enabled: NO_ANSWER/ошибка L2 → ход без плагина, host L3 получает управление', async (t) => {
+  for (const l2 of [
+    () => 'NO_ANSWER',
+    () => { throw new Error('provider down') },
+    () => ({ answer: 'NO_ANSWER' }),
+  ]) {
+    const { listener, dbDir } = setupHook(t, {
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2 },
+    })
+    const decision = await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('сложный вопрос')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    assert.equal(decision.messages.length, 0)
+  }
+})
+
+test('NO_ANSWER: host L3 вызывает adapter (next=1), pending L2 отсутствует', async (t) => {
+  const { ctx, listener, dbDir } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => 'NO_ANSWER' },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сложный вопрос')],
+    turn: 3,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let nextCalls = 0
+  const iterable = stream.handler(
+    { messages: [{ role: 'user', content: [{ type: 'text', text: 'сложный вопрос' }] }] },
+    () => { nextCalls += 1; return (async function* () { yield { type: 'text-delta', index: 0, text: 'L3' } })() },
+  )
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.equal(nextCalls, 1)
+  assert.equal(text, 'L3')
+})
+
+test('cascade.enabled=false: L2-провайдер не вызывается (регресс)', async (t) => {
+  let called = 0
+  const { listener, dbDir } = setupHook(t, {
+    config: { cascade: { enabled: false } },
+    cascadeProviders: { l2: () => { called += 1; return 'ANSWER: nope' } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('вопрос')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(called, 0)
+  assert.equal(decision.messages.length, 0)
+})
+
+test('cascade live: host llm.stream ANSWER уходит в ход', async (t) => {
+  const llm = {
+    stream() {
+      return (async function* stream() {
+        yield { type: 'text-delta', index: 0, text: 'ANSWER: живой L2' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+  const { ctx, listener, dbDir } = setupHook(t, { config: { cascade: { enabled: true } }, llm })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('простой вопрос')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 0)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  const iterable = stream.handler(
+    { messages: [{ role: 'user', content: [{ type: 'text', text: 'простой вопрос' }] }] },
+    () => { throw new Error('L3 не должен вызываться') },
+  )
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.match(text, /живой L2/u)
+})
+
+test('L3 host: ответ из agent/assistant-stream сохраняется как draft cascade:L3', async (t) => {
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => 'NO_ANSWER' },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сложный вопрос')],
+    turn: 7,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 0)
+  const stream = ctx.listeners.find((item) => item.event === 'agent/assistant-stream')
+  assert.ok(stream, 'listener assistant-stream должен быть зарегистрирован')
+  stream.handler({ frame: { type: 'start', attemptId: 'a-7', turn: 7, step: 1 } })
+  stream.handler({ frame: { type: 'chunk', attemptId: 'a-7', chunk: { type: 'text-delta', text: 'ответ основной модели' } } })
+  stream.handler({ frame: { type: 'end', attemptId: 'a-7' } })
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const draft = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L3'").get()
+  assert.ok(draft, 'L3 draft не записан')
+  assert.equal(draft.status, 'draft')
+  assert.equal(draft.confidence, 0.6)
+  assert.equal(draft.text, 'ответ основной модели')
 })

@@ -49,7 +49,7 @@ test('пресет triage описан и перекрывается конфи�
   assert.equal(preset.id, 'triage')
   assert.equal(preset.layer, 'L2')
   assert.deepEqual(preset.contract, { answer: 'ANSWER', noAnswer: 'NO_ANSWER' })
-  assert.equal(preset.model, 'deepseek-v4-flash')
+  assert.equal(preset.model, 'deepseek-flash')
   assert.equal(preset.maxTokens, 300)
   assert.equal(typeof preset.provider, 'string')
 

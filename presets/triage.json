@@ -8,7 +8,7 @@
     "noAnswer": "NO_ANSWER"
   },
   "provider": "deepseek-official",
-  "model": "deepseek-v4-flash",
+  "model": "deepseek-flash",
   "maxTokens": 300,
   "temperature": 0
 }
