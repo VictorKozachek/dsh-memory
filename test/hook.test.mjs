@@ -461,3 +461,30 @@ test('cascade live: host llm.stream ANSWER уходит в ход', async (t) =>
   assert.equal(decision.messages.length, 1)
   assert.match(decision.messages[0].content[0].text, /живой L2/u)
 })
+
+test('L3 host: ответ из agent/assistant-stream сохраняется как draft cascade:L3', async (t) => {
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => 'NO_ANSWER' },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сложный вопрос')],
+    turn: 7,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 0)
+  const stream = ctx.listeners.find((item) => item.event === 'agent/assistant-stream')
+  assert.ok(stream, 'listener assistant-stream должен быть зарегистрирован')
+  stream.handler({ frame: { type: 'start', attemptId: 'a-7', turn: 7, step: 1 } })
+  stream.handler({ frame: { type: 'chunk', attemptId: 'a-7', chunk: { type: 'text-delta', text: 'ответ основной модели' } } })
+  stream.handler({ frame: { type: 'end', attemptId: 'a-7' } })
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const draft = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L3'").get()
+  assert.ok(draft, 'L3 draft не записан')
+  assert.equal(draft.status, 'draft')
+  assert.equal(draft.confidence, 0.6)
+  assert.equal(draft.text, 'ответ основной модели')
+})
