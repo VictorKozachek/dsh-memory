@@ -394,7 +394,9 @@ test('cascade.enabled: ANSWER L2 уходит в ход, L3 host не вызыв
   const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
   assert.ok(stream, 'llm/stream перехватчик должен быть зарегистрирован')
   let l3Streams = 0
-  const options = { messages: [{ role: 'user', content: [{ type: 'text', text: 'сколько будет шесть умножить на семь?' }] }] }
+  const original = { id: 'user-1', role: 'user', content: [{ type: 'text', text: 'сколько будет шесть умножить на семь?' }], source: { kind: 'user' } }
+  const runtimeContext = { id: 'runtime-context', role: 'user', content: [{ type: 'text', text: 'runtime context: cwd=...' }], source: { kind: 'plugin:@deepseek-ai/dsh-system-prompt' } }
+  const options = { messages: [original, runtimeContext] }
   // AgentLoop вызывает waterfall синхронно и сразу делает for await; проверяем тот же протокол.
   const iterable = stream.handler(options, () => { l3Streams += 1; return (async function* () {})() })
   let text = ''
@@ -431,6 +433,30 @@ test('cascade.enabled: NO_ANSWER/ошибка L2 → ход без плагин�
     })
     assert.equal(decision.messages.length, 0)
   }
+})
+
+test('NO_ANSWER: host L3 вызывает adapter (next=1), pending L2 отсутствует', async (t) => {
+  const { ctx, listener, dbDir } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => 'NO_ANSWER' },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сложный вопрос')],
+    turn: 3,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let nextCalls = 0
+  const iterable = stream.handler(
+    { messages: [{ role: 'user', content: [{ type: 'text', text: 'сложный вопрос' }] }] },
+    () => { nextCalls += 1; return (async function* () { yield { type: 'text-delta', index: 0, text: 'L3' } })() },
+  )
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.equal(nextCalls, 1)
+  assert.equal(text, 'L3')
 })
 
 test('cascade.enabled=false: L2-провайдер не вызывается (регресс)', async (t) => {
