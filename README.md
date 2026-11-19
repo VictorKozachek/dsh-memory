@@ -230,6 +230,8 @@ dsh-memory:
     include: ["**/*.md"]
     exclude: [".git/**", "node_modules/**", "target/**", "dist/**", "build/**", "tmp/**", ".cache/**", "worktrees/**", "bench/**", "test/**", "docs/benchmark-*.md"]
     max_chunk_tokens: 800
+    max_files: 5000                                # per-workspace лимит файлов
+    max_bytes: 67108864                            # 64 МБ markdown на воркспейс
     autoindex: true
   embeddings: { enabled: false, model: "" }   # legacy-поле основного пакета; локальный RAG — в dsh-memory-embeddings (enabled:true)
   verify: { require_source_for_verified: true }

@@ -463,3 +463,22 @@ test('сбой вставки на существующем файле не уд
   assert.deepEqual(retry.removed, [])
   assert.ok(store.searchEntries('Обновлённый').length > 0)
 })
+
+test('лимиты per-workspace: max_files/max_bytes ограничивают индексацию и пишут warn', (t) => {
+  const root = tempDir(t)
+  const store = openStore({ dbPath: tempDir(t), namespace: 'demo' })
+  t.after(() => store.close())
+  writeFile(root, 'a.md', '# A\n\n## Раздел\n\nтекст A\n')
+  writeFile(root, 'b.md', '# B\n\n## Раздел\n\nтекст B\n')
+  writeFile(root, 'c.md', '# C\n\n## Раздел\n\nтекст C\n')
+
+  const logs = []
+  const byFiles = indexWorkspace({ workspace: root, store, maxFiles: 2, maxBytes: 1_000_000, log: (level, message) => logs.push(`${level}:${message}`) })
+  assert.equal(byFiles.files, 2)
+  assert.equal(byFiles.limited.reason, 'лимит файлов 2')
+  assert.ok(logs.some((line) => line.startsWith('warn:индексация ограничена')))
+
+  const byBytes = indexWorkspace({ workspace: root, store, maxFiles: 10, maxBytes: 10 })
+  assert.equal(byBytes.files, 0)
+  assert.match(byBytes.limited.reason, /лимит байт/u)
+})

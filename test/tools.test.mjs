@@ -73,7 +73,7 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.deepEqual(item.properties.status.enum, ['verified', 'draft'])
   const statsSchema = byName.get('memory_stats').output.schema
   assert.deepEqual(Object.keys(statsSchema.properties).sort(), [
-    'by_status', 'dispatch', 'entries', 'hit_rate', 'injected_tokens', 'tokens_saved_estimate',
+    'by_status', 'db_bytes', 'dispatch', 'entries', 'hit_rate', 'injected_tokens', 'namespace', 'tokens_saved_estimate',
   ])
   assert.ok(statsSchema.required.includes('entries'))
   assert.ok(statsSchema.properties.by_status.required.includes('draft'))

@@ -573,3 +573,30 @@ test('дедупликация: тот же блок в недавних соо�
   assert.ok(metrics.some((row) => row.payload.deduped === true), 'метрика deduped не записана')
   assert.ok(ctx)
 })
+
+test('autoindex opt-out не создаёт новую БД, когда индекса ещё нет', async (t) => {
+  const dbDir = tempDir(t)
+  const ctx = mockContext()
+  const hook = registerMemoryInjection(ctx, {
+    config: {
+      db_path: dbDir,
+      namespace: 'demo',
+      inject: { enabled: true, top_k: 3, token_budget: 600 },
+      search: { snippet_chars: 300 },
+      index: { autoindex: false },
+    },
+    env: {},
+  })
+  t.after(() => hook?.close())
+  const listener = ctx.listeners.find((item) => item.event === PRE_STEP_EVENT)
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('вопрос без памяти')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 0)
+  const { readdirSync } = await import('node:fs')
+  assert.deepEqual(readdirSync(dbDir), [], 'opt-out не должен создавать файл БД')
+})
