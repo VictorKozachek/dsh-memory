@@ -9,8 +9,14 @@
       "total_tokens": 245716,
       "read_calls": 6,
       "grep_calls": 0,
-      "bash_calls": 6
+      "bash_calls": 6,
+      "tokens_saved_estimate": 0,
+      "hit_rate": 1,
+      "dedupe": 0
     }
   ],
-  "session": "dbd44d65-c648-4cfc-8758-7f0198f067df"
+  "session": "dbd44d65-c648-4cfc-8758-7f0198f067df",
+  "hit_rate": 1,
+  "dedupe": 0,
+  "tokens_saved_estimate": 0
 }
