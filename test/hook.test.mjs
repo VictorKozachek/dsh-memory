@@ -678,3 +678,48 @@ test('inject off + cascade on NO_ANSWER: L2-attempt no-answer, L3 host', async (
   assert.equal(store.listMetrics({ event: 'route' }).some((row) => row.payload.layer === 'L3'), true)
   assert.ok(ctx.listeners.some((item) => item.event === 'agent/assistant-stream'))
 })
+
+test('L2-attempt: raw/parsed_status, мягкий ответ без маркера и пусто→error', async (t) => {
+  const cases = [
+    { l2: () => '391', reason: 'answer', status: 'ANSWER', raw: '391' },
+    { l2: () => 'NO_ANSWER', reason: 'no-answer', status: 'NO_ANSWER', raw: 'NO_ANSWER' },
+    { l2: () => '', reason: 'provider-error:empty answer', status: 'NO_ANSWER', raw: '' },
+  ]
+  for (const item of cases) {
+    const { listener, dbDir, namespace } = setupHook(t, {
+      config: { inject: { enabled: false }, cascade: { enabled: true } },
+      cascadeProviders: { l2: item.l2 },
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('17 × 23')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const store = openStore({ dbPath: dbDir, namespace })
+    const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+    store.close()
+    assert.equal(attempt.payload.reason, item.reason)
+    assert.equal(attempt.payload.parsed_status, item.status)
+    assert.equal(attempt.payload.raw, item.raw)
+  }
+})
+
+test('L2-attempt latency измеряется вокруг провайдера', async (t) => {
+  const { listener, dbDir, namespace } = setupHook(t, {
+    config: { inject: { enabled: false }, cascade: { enabled: true } },
+    cascadeProviders: { l2: async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return '391' } },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('17 × 23')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const store = openStore({ dbPath: dbDir, namespace })
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  store.close()
+  assert.ok(attempt.payload.latency_ms >= 15, `latency=${attempt.payload.latency_ms}`)
+})
