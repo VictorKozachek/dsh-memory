@@ -600,3 +600,31 @@ test('autoindex opt-out не создаёт новую БД, когда инде
   const { readdirSync } = await import('node:fs')
   assert.deepEqual(readdirSync(dbDir), [], 'opt-out не должен создавать файл БД')
 })
+
+test('L2-attempt: no-llm/provider-error/no-answer/answer пишутся в route', async (t) => {
+  const cases = [
+    { name: 'no-llm', providers: null, reason: 'no-llm' },
+    { name: 'provider-error', providers: { l2: () => { throw new Error('down') } }, reason: 'provider-error:down' },
+    { name: 'no-answer', providers: { l2: () => 'NO_ANSWER' }, reason: 'no-answer' },
+    { name: 'answer', providers: { l2: () => ({ answer: 'ANSWER: 42', tokensSavedEstimate: 3 }) }, reason: 'answer' },
+  ]
+  for (const item of cases) {
+    const { listener, dbDir, namespace } = setupHook(t, {
+      config: { cascade: { enabled: true } },
+      ...(item.providers === null ? {} : { cascadeProviders: item.providers }),
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('вопрос')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const store = openStore({ dbPath: dbDir, namespace })
+    const attempts = store.listMetrics({ event: 'route' }).filter((row) => row.payload.layer === 'L2-attempt')
+    store.close()
+    assert.equal(attempts.length, 1, `${item.name}: ровно одна L2-attempt`)
+    assert.equal(attempts[0].payload.reason, item.reason)
+    assert.ok(attempts[0].payload.latency_ms >= 0)
+  }
+})
