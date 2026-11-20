@@ -22,7 +22,7 @@ const USAGE = `token-compare — сессии с памятью vs без
                 [--prices <prices.json>] [--json] [--report <файл.md>]
 
 --sessions  корень сессий (по умолчанию ~/.dsh/sessions)
---workspace фильтр по cwd сессии (префикс)
+--workspace фильтр по cwd сессии (точный каталог или его подкаталог)
 --since     только события не раньше даты
 --prices    { "input": цена_за_1M, "output": ..., "cacheRead": ... }
 
