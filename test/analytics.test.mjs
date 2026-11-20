@@ -129,3 +129,34 @@ test('отчёт на 1000 событий укладывается в 100 мс',
   assert.equal(report.data.modelCalls, 500)
   assert.ok(elapsed < 100, `analytics ${elapsed.toFixed(1)} мс`)
 })
+
+test('analytics читает ownEvents()/snapshotEvents(), а не только session.events', () => {
+  const events = [assistant(T1, { inputTokens: 7, outputTokens: 3, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 11 })]
+  const own = buildAnalytics({ header: { id: 'own' }, ownEvents: () => events })
+  assert.equal(own.data.usage.input, 7)
+  assert.equal(own.data.usage.total, 11)
+  const snapshot = buildAnalytics({ header: { id: 'snap' }, snapshotEvents: () => ({ events }) })
+  assert.equal(snapshot.data.usage.output, 3)
+  const empty = buildAnalytics({ header: { id: 'empty' }, ownEvents: () => [] })
+  assert.equal(empty.data.turns, 0)
+  assert.match(empty.text, /usage: нет данных/u)
+  const broken = buildAnalytics({ header: { id: 'broken' }, ownEvents: () => { throw new Error('closed') }, events })
+  assert.equal(broken.data.usage.total, 11)
+})
+
+test('analytics понимает реальную форму assistant/message.data.message + usage', () => {
+  const event = {
+    type: 'assistant/message',
+    time: T1,
+    data: {
+      turn: 4,
+      message: { role: 'assistant', content: [{ type: 'tool-call', name: 'grep' }], source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-flash' } },
+      usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 12 },
+    },
+  }
+  const result = buildAnalytics({ header: { id: 'real' }, ownEvents: () => [event] })
+  assert.equal(result.data.turns, 1)
+  assert.equal(result.data.usage.total, 12)
+  assert.equal(result.data.tools.grep, 1)
+  assert.equal(result.data.models[0][0], 'deepseek-flash')
+})
