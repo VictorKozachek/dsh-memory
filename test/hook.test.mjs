@@ -683,7 +683,7 @@ test('L2-attempt: raw/parsed_status, мягкий ответ без маркер
   const cases = [
     { l2: () => '391', reason: 'answer', status: 'ANSWER', raw: '391' },
     { l2: () => 'NO_ANSWER', reason: 'no-answer', status: 'NO_ANSWER', raw: 'NO_ANSWER' },
-    { l2: () => '', reason: 'provider-error:empty answer', status: 'ERROR', raw: '' },
+    { l2: () => '', reason: 'provider-error:empty answer', status: 'NO_ANSWER', raw: '' },
   ]
   for (const item of cases) {
     const { listener, dbDir, namespace } = setupHook(t, {
