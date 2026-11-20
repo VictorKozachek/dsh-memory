@@ -88,7 +88,7 @@ test('analyticsCommand: handler не бросает и отдаёт текст',
   assert.equal(bad, ANALYTICS_USAGE)
 })
 
-test('apply регистрирует /analytics, если ctx.commands доступен; без него не падает', (t) => {
+test('apply регистрирует /analytics, если ctx.commands доступен; handler отдаёт CommandResult', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-analytics-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const registered = []
@@ -103,6 +103,15 @@ test('apply регистрирует /analytics, если ctx.commands дост�
   assert.equal(registered.length, 1)
   assert.equal(registered[0].name, 'analytics')
   assert.equal(typeof registered[0].handler, 'function')
+  const result = await registered[0].handler({
+    invocation: { agent: { session: session([]) } },
+    rawInput: '',
+  })
+  assert.equal(result.kind, 'success')
+  assert.match(result.text, /Analytics сессии/u)
+  const invalid = await registered[0].handler({ invocation: { agent: { session: session([]) } }, rawInput: 'bad' })
+  assert.equal(invalid.kind, 'success')
+  assert.equal(invalid.text, ANALYTICS_USAGE)
 
   const plain = { on: () => {}, effect: () => () => {}, provide: () => {}, logger: { debug: () => {}, info: () => {}, warn: () => {} } }
   assert.doesNotThrow(() => plugin.apply(plain, { db_path: dir, namespace: 'demo' }))
