@@ -1,0 +1,16 @@
+{
+  "turns": [
+    {
+      "question": "как устроен каскад L0 → L1 → L2 → L3?",
+      "input_tokens": 17508,
+      "output_tokens": 4666,
+      "cache_read_tokens": 199680,
+      "cache_write_tokens": 0,
+      "total_tokens": 221854,
+      "read_calls": 3,
+      "grep_calls": 1,
+      "bash_calls": 6
+    }
+  ],
+  "session": "f5d739ff-6ad9-486e-948a-9ea5a5e16a4e"
+}
