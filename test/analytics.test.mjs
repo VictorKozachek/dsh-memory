@@ -160,3 +160,19 @@ test('analytics понимает реальную форму assistant/message.d
   assert.equal(result.data.tools.grep, 1)
   assert.equal(result.data.models[0][0], 'deepseek-flash')
 })
+
+test('счётчики инструментов не удваиваются: content tool-call + tool/call = один', () => {
+  const event = {
+    type: 'assistant/message',
+    time: T1,
+    data: {
+      turn: 1,
+      message: { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read' }, { type: 'tool-call', id: 'c2', name: 'bash' }] },
+      usage: { inputTokens: 1, totalTokens: 1 },
+    },
+  }
+  const result = buildAnalytics({ header: { id: 'x' }, ownEvents: () => [event, { type: 'tool/call', time: T1, data: { name: 'read' } }, { type: 'tool/call', time: T1, data: { name: 'bash' } }] })
+  assert.equal(result.data.tools.read, 1)
+  assert.equal(result.data.tools.bash, 1)
+  assert.equal(result.data.tools.read + result.data.tools.bash, 2)
+})
