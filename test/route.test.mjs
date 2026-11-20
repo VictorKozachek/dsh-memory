@@ -45,7 +45,7 @@ test('recordRouteMetric пишет layer/reason/savings/injected в metrics', (t
   assert.equal(metric.event, 'route')
   assert.equal(metric.ts, NOW)
   assert.deepEqual(metric.payload, payload)
-  assert.deepEqual(ROUTE_LAYERS, ['L1', 'L2', 'L3'])
+  assert.deepEqual(ROUTE_LAYERS, ['L1', 'L2', 'L2-attempt', 'L3'])
 })
 
 test('recordRouteMetric валидирует решение каскада', (t) => {
@@ -184,4 +184,18 @@ test('stats не падает на битом route-событии', (t) => {
   assert.equal(stats.tokens_saved_estimate, 0)
   assert.equal(stats.injected_tokens, 0)
   assert.equal(stats.hit_rate, 0)
+})
+
+test('L2-attempt: причина, savings и latency_ms пишутся в route', (t) => {
+  const store = tempStore(t)
+  const payload = recordRouteMetric(store, {
+    layer: 'L2-attempt',
+    reason: 'answer',
+    tokensSavedEstimate: 12,
+    latencyMs: 7.6,
+  })
+  assert.equal(payload.layer, 'L2-attempt')
+  assert.equal(payload.tokens_saved_estimate, 12)
+  assert.equal(payload.latency_ms, 8)
+  assert.equal(store.listMetrics({ event: 'route' })[0].payload.latency_ms, 8)
 })

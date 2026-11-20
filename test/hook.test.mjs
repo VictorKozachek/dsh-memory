@@ -600,3 +600,81 @@ test('autoindex opt-out не создаёт новую БД, когда инде
   const { readdirSync } = await import('node:fs')
   assert.deepEqual(readdirSync(dbDir), [], 'opt-out не должен создавать файл БД')
 })
+
+test('L2-attempt: no-llm/provider-error/no-answer/answer пишутся в route', async (t) => {
+  const cases = [
+    { name: 'no-llm', providers: null, reason: 'no-llm' },
+    { name: 'provider-error', providers: { l2: () => { throw new Error('down') } }, reason: 'provider-error:down' },
+    { name: 'no-answer', providers: { l2: () => 'NO_ANSWER' }, reason: 'no-answer' },
+    { name: 'answer', providers: { l2: () => ({ answer: 'ANSWER: 42', tokensSavedEstimate: 3 }) }, reason: 'answer' },
+  ]
+  for (const item of cases) {
+    const { listener, dbDir, namespace } = setupHook(t, {
+      config: { cascade: { enabled: true } },
+      ...(item.providers === null ? {} : { cascadeProviders: item.providers }),
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('вопрос')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const store = openStore({ dbPath: dbDir, namespace })
+    const attempts = store.listMetrics({ event: 'route' }).filter((row) => row.payload.layer === 'L2-attempt')
+    store.close()
+    assert.equal(attempts.length, 1, `${item.name}: ровно одна L2-attempt`)
+    assert.equal(attempts[0].payload.reason, item.reason)
+    assert.ok(attempts[0].payload.latency_ms >= 0)
+  }
+})
+
+test('inject off + cascade on: L2 всё равно запускается и перехватывает ANSWER', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { inject: { enabled: false }, cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: 391', tokensSavedEstimate: 3 } } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('17 × 23')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1)
+  assert.equal(decision.messages.length, 0)
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.ok(attempt)
+  assert.equal(attempt.payload.reason, 'answer')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  assert.ok(stream)
+  let l3 = 0
+  const iterable = stream.handler({ messages: [{ role: 'user', content: [{ type: 'text', text: '17 × 23' }] }] }, () => { l3 += 1; return (async function* () {})() })
+  let text = ''
+  for await (const chunk of iterable) if (chunk.type === 'text-delta') text += chunk.text
+  assert.equal(l3, 0)
+  assert.equal(text, '391')
+})
+
+test('inject off + cascade on NO_ANSWER: L2-attempt no-answer, L3 host', async (t) => {
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { inject: { enabled: false }, cascade: { enabled: true } },
+    cascadeProviders: { l2: () => 'NO_ANSWER' },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сложный вопрос')],
+    turn: 2,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.equal(attempt.payload.reason, 'no-answer')
+  assert.equal(store.listMetrics({ event: 'route' }).some((row) => row.payload.layer === 'L3'), true)
+  assert.ok(ctx.listeners.some((item) => item.event === 'agent/assistant-stream'))
+})
