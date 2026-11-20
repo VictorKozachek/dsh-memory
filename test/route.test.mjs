@@ -193,9 +193,13 @@ test('L2-attempt: причина, savings и latency_ms пишутся в route'
     reason: 'answer',
     tokensSavedEstimate: 12,
     latencyMs: 7.6,
+    raw: '391',
+    parsedStatus: 'ANSWER',
   })
   assert.equal(payload.layer, 'L2-attempt')
   assert.equal(payload.tokens_saved_estimate, 12)
   assert.equal(payload.latency_ms, 8)
+  assert.equal(payload.raw, '391')
+  assert.equal(payload.parsed_status, 'ANSWER')
   assert.equal(store.listMetrics({ event: 'route' })[0].payload.latency_ms, 8)
 })
