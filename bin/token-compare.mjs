@@ -134,7 +134,7 @@ function parseSession(file, options) {
       for (const tool of Object.keys(tools)) if (name === tool || name.endsWith(`.${tool}`) || name.endsWith(`/${tool}`)) tools[tool] += 1
     }
   }
-  if (options.workspace !== null && !cwd.startsWith(options.workspace)) return null
+  if (options.workspace !== null && cwd !== options.workspace && !cwd.startsWith(`${options.workspace}/`)) return null
   return { file, id: basename(file, '.jsonl.zstd').replace(/\.jsonl$/u, ''), cwd, turns: turns.size, hasInjection, usage, tools, broken }
 }
 

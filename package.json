@@ -17,6 +17,7 @@
   "files": [
     "lib",
     "bin/dsh-memory.js",
+    "bin/token-compare.mjs",
     "presets",
     "bench",
     "data",
@@ -31,7 +32,8 @@
     "cordis.patch.yml"
   ],
   "bin": {
-    "dsh-memory": "./bin/dsh-memory.js"
+    "dsh-memory": "./bin/dsh-memory.js",
+    "token-compare": "./bin/token-compare.mjs"
   },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""

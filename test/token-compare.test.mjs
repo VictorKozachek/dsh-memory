@@ -69,9 +69,11 @@ test('token-compare: usage, классификация, дельта, цены �
   assert.match(markdown, /43|1/u)
 })
 
-test('token-compare: --since и --workspace фильтруют; нет zstd — ошибка', (t) => {
+test('token-compare: исполняемый bin и --since/--workspace', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-token-compare-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
+  const direct = execFileSync(CLI, ['--help'], { encoding: 'utf8' })
+  assert.match(direct, /token-compare/u)
   writeSession(root, 'ws-a', 's1', [assistant(1, { inputTokens: 10, totalTokens: 10 }, T1)])
   writeSession(root, 'ws-b', 's2', [assistant(1, { inputTokens: 20, totalTokens: 20 }, T1 - 48 * 60 * 60 * 1000)])
   const now = execFileSync(process.execPath, [CLI, '--sessions', root, '--since', '2026-11-19', '--json'], { encoding: 'utf8' })
