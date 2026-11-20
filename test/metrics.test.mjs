@@ -126,9 +126,13 @@ test('memory.search пишет событие search с числом попад�
 
 test('stats на пустой базе — нули, без NaN и исключений', (t) => {
   const store = tempStore(t)
-  assert.deepEqual(memoryStats(store), {
+  const stats = memoryStats(store)
+  assert.ok(stats.db_bytes > 0, 'размер БД должен быть виден')
+  assert.deepEqual({ ...stats, db_bytes: 0 }, {
     entries: 0,
     by_status: { draft: 0, verified: 0, stale: 0 },
+    namespace: 'demo',
+    db_bytes: 0,
     hit_rate: 0,
     injected_tokens: 0,
     tokens_saved_estimate: 0,

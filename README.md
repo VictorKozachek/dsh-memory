@@ -230,6 +230,8 @@ dsh-memory:
     include: ["**/*.md"]
     exclude: [".git/**", "node_modules/**", "target/**", "dist/**", "build/**", "tmp/**", ".cache/**", "worktrees/**", "bench/**", "test/**", "docs/benchmark-*.md"]
     max_chunk_tokens: 800
+    max_files: 5000                                # per-workspace лимит файлов
+    max_bytes: 67108864                            # 64 МБ markdown на воркспейс
     autoindex: true
   embeddings: { enabled: false, model: "" }   # legacy-поле основного пакета; локальный RAG — в dsh-memory-embeddings (enabled:true)
   verify: { require_source_for_verified: true }
@@ -256,6 +258,10 @@ dsh-memory:
 Инъекция дедуплицируется по hash блока в последних сообщениях сессии; повтор
 вопроса/высокий hit-rate уменьшают top-k и сниппет, жёсткий потолок — 600
 токенов на ход.
+
+`dsh-memory doctor` показывает размер БД и число записей по namespace;
+`doctor --maintain` удаляет stale по TTL и делает VACUUM по порогу. Реальный
+замер на копии `~/.dsh/memory` — [docs/live-memory-retention.md](docs/live-memory-retention.md).
 
 Пресет `triage` — это дескриптор каскада (`presets/triage.json`: дешёвая модель,
 контракт `ANSWER | NO_ANSWER`, `max_tokens`), а не DSH agent preset: маршрутизацией
