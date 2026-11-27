@@ -8,13 +8,17 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { chunkMarkdown, containsSecret, estimateTokens, indexWorkspace, isSecretPath, walkMarkdown } from '../lib/indexer.js'
+import { invalidateMemory } from '../lib/invalidate.js'
+import { queryHash, recordSearchMetric } from '../lib/metrics.js'
 import { openStore } from '../lib/store.js'
 import { writeMemory } from '../lib/write.js'
 
@@ -339,6 +343,141 @@ test('memory_write source до индексации не отменяет пер
   assert.ok(Number(chunks) >= 1, 'файл остался без чанков после writeMemory + index')
 })
 
+test('memory_write не маскирует изменённый файл: A→B + write + index даёт B', (t) => {
+  const root = buildWorkspace(t)
+  const store = openTempStore(t)
+  indexWorkspace({ workspace: root, store, now: () => 1_000 })
+
+  const guide = join(root, 'docs/guide.md')
+  const changed = '# Руководство\n\n## Свежая секция\n\nновый B-текст\n'
+  writeFileSync(guide, changed)
+
+  const cwd = process.cwd()
+  let written
+  try {
+    process.chdir(root)
+    written = writeMemory(store, {
+      kind: 'fact',
+      title: 'Заметка B',
+      text: 'Запись B',
+      sources: [{ path: 'docs/guide.md' }],
+    }, { now: () => 2_000 })
+  } finally {
+    process.chdir(cwd)
+  }
+
+  // Файл уже проиндексирован: memory_write не перезаписывает sources, иначе
+  // правка A→B замаскирована и индекс навсегда останется на A.
+  const changedSha = createHash('sha256').update(changed, 'utf8').digest('hex')
+  assert.notEqual(store.getSource('docs/guide.md').sha256, changedSha, 'memory_write перезаписал источник изменённого файла')
+  assert.equal(store.getEntry(written.id).status, 'draft', 'запись write должна остаться draft')
+
+  const summary = indexWorkspace({ workspace: root, store, now: () => 3_000 })
+  assert.equal(summary.indexed, 1, 'изменённый файл должен переиндексироваться')
+  assert.equal(store.getSource('docs/guide.md').sha256, changedSha)
+  assert.equal(store.searchEntries('раздела').length, 0, 'поиск всё ещё отдаёт старый A')
+  assert.ok(store.searchEntries('свежая').length > 0, 'поиск не отдаёт B')
+  assert.equal(store.getEntry(written.id).status, 'draft')
+})
+
+test('invalidate не отменяется повторной индексацией: stale-чанки не revived, поиск пуст', (t) => {
+  const root = buildWorkspace(t)
+  const store = openTempStore(t)
+  indexWorkspace({ workspace: root, store, now: () => 1_000 })
+  assert.ok(store.searchEntries('руководства').length > 0)
+
+  const invalidated = invalidateMemory(store, { path: 'docs/guide.md' }, { now: () => 2_000 })
+  assert.ok(invalidated.affected >= 1)
+
+  // Все чанки файла stale: индекс не должен считать файл отсутствующим и
+  // воскрешать их обратно в verified.
+  const summary = indexWorkspace({ workspace: root, store, now: () => 3_000 })
+  assert.equal(summary.indexed, 0, 'invalidate отменён повторной индексацией')
+  assert.equal(summary.revived, 0)
+  assert.equal(summary.unchanged, 2)
+  assert.equal(store.searchEntries('руководства').length, 0, 'stale-чанк вернулся в поиск')
+  const verified = store.database
+    .prepare("SELECT count(*) AS n FROM entries WHERE source_path = 'docs/guide.md' AND status = 'verified'")
+    .get().n
+  assert.equal(verified, 0, 'invalidate не должен отменяться индексом')
+
+  // Реальное изменение файла: sha источника не совпадёт, и файл переиндексируется.
+  writeFileSync(join(root, 'docs/guide.md'), '# Руководство\n\n## Другая секция\n\nсовсем другой текст\n')
+  const after = indexWorkspace({ workspace: root, store, now: () => 4_000 })
+  assert.equal(after.indexed, 1)
+  assert.ok(store.searchEntries('другой').length > 0, 'изменённый файл не проиндексирован после invalidate')
+  assert.equal(store.searchEntries('руководства').length, 0)
+})
+
+test('countIndexedChunks вызывается только при совпавшем sha источника', (t) => {
+  const root = buildWorkspace(t)
+  const store = openTempStore(t)
+  indexWorkspace({ workspace: root, store, now: () => 1_000 })
+
+  // Меняем все файлы: sha источника заведомо не совпадёт, счётчик не нужен.
+  writeFileSync(join(root, 'README.md'), '# Проект памяти\n\n## Другое\n\nновый README\n')
+  writeFileSync(join(root, 'docs/guide.md'), '# Руководство\n\n## Другое\n\nновый гайд\n')
+
+  const original = store.countIndexedChunks.bind(store)
+  let calls = 0
+  store.countIndexedChunks = (path) => {
+    calls += 1
+    return original(path)
+  }
+  let summary
+  try {
+    summary = indexWorkspace({ workspace: root, store, now: () => 2_000 })
+  } finally {
+    delete store.countIndexedChunks
+  }
+  assert.equal(summary.indexed, 2)
+  assert.equal(calls, 0, 'countIndexedChunks вызван при несовпавшем sha256 (полный скан entries)')
+})
+
+test('500 неизменённых файлов при 50k entries: счёт чанков по индексу, < 1 с', (t) => {
+  const root = tempDir(t, 'dsh-memory-perf-ws-')
+  const store = openTempStore(t, 'perf')
+
+  // 50k посторонних записей — то, что раньше заставляло countIndexedChunks
+  // сканировать entries целиком на каждый файл.
+  const bulk = store.database.prepare(`
+    INSERT INTO entries
+      (namespace, kind, title, text, title_lex, text_lex, status, confidence, source_path, author, created_at, updated_at, hash)
+    VALUES ('perf', 'doc', 'bulk', 'bulk', 'bulk', 'bulk', 'verified', 1, NULL, 'bulk', 1, 1, ?)
+  `)
+  store.transaction(() => {
+    for (let index = 0; index < 50_000; index += 1) bulk.run(`bulk-${index}`)
+  })
+
+  const chunk = store.database.prepare(`
+    INSERT INTO entries
+      (namespace, kind, title, text, title_lex, text_lex, status, confidence, source_path, author, created_at, updated_at, hash)
+    VALUES ('perf', 'doc', 'chunk', 'chunk', 'chunk', 'chunk', 'verified', 1, ?, 'indexer', 1, 1, ?)
+  `)
+  for (let index = 0; index < 500; index += 1) {
+    const path = `docs/f${index}.md`
+    const content = `# Файл ${index}\n\n## Раздел\n\nтекст ${index}\n`
+    writeFile(root, path, content)
+    store.upsertSource({
+      path,
+      sha256: createHash('sha256').update(content, 'utf8').digest('hex'),
+      mtime: 1,
+      indexedAt: 1,
+    })
+    chunk.run(path, `chunk-${index}`)
+  }
+
+  const started = performance.now()
+  const summary = indexWorkspace({ workspace: root, store })
+  const elapsed = performance.now() - started
+  assert.equal(summary.files, 500)
+  assert.equal(summary.unchanged, 500)
+  assert.equal(summary.indexed, 0)
+  // До индекса v5 скан entries давал ~+1.5 с на этих же данных; порог ловит
+  // возврат полного скана и не зависит от скорости конкретной машины.
+  assert.ok(elapsed < 1_000, `500 файлов при 50k entries заняли ${elapsed.toFixed(0)} мс (ожидалось < 1000)`)
+})
+
 test('переиндексация не трогает записи memory.write с тем же source_path', (t) => {
   const root = buildWorkspace(t)
   const store = openTempStore(t)
@@ -462,6 +601,70 @@ test('CLI: dsh-memory metrics --json и --out отдают стабильный 
   execFileSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--json', '--out', out], { encoding: 'utf8' })
   const written = JSON.parse(readFileSync(out, 'utf8'))
   assert.deepEqual(written.totals, payload.totals)
+})
+
+test('CLI metrics read-only: посторонний SQLite не мутирует, missing namespace не создаётся', (t) => {
+  const dbDir = tempDir(t, 'dsh-memory-cli-readonly-')
+  const foreign = join(dbDir, 'foreign.db')
+  const db = new DatabaseSync(foreign)
+  db.exec('CREATE TABLE custom (id INTEGER PRIMARY KEY, value TEXT)')
+  db.exec("INSERT INTO custom (value) VALUES ('keep')")
+  db.close()
+
+  execFileSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--json'], { encoding: 'utf8' })
+  const check = new DatabaseSync(foreign)
+  const tables = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name)
+  const values = check.prepare('SELECT value FROM custom').all().map((row) => row.value)
+  check.close()
+  assert.deepEqual(tables, ['custom'])
+  assert.deepEqual(values, ['keep'])
+
+  const missing = spawnSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--namespace', 'ghost', '--json'], { encoding: 'utf8' })
+  assert.equal(missing.status, 1)
+  assert.equal(existsSync(join(dbDir, 'ghost.db')), false)
+})
+
+test('CLI metrics: totals.top_misses агрегируется по query_hash', (t) => {
+  const dbDir = tempDir(t, 'dsh-memory-cli-misses-')
+  for (const namespace of ['alpha', 'beta']) {
+    const store = openStore({ dbPath: dbDir, namespace })
+    if (namespace === 'alpha') {
+      recordSearchMetric(store, { query: 'общий промах', hits: 0, latencyMs: 1 })
+      recordSearchMetric(store, { query: 'общий промах', hits: 0, latencyMs: 1 })
+      recordSearchMetric(store, { query: 'только alpha', hits: 0, latencyMs: 1 })
+    } else {
+      recordSearchMetric(store, { query: 'общий промах', hits: 0, latencyMs: 1 })
+    }
+    store.close()
+  }
+
+  const stdout = execFileSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--json'], { encoding: 'utf8' })
+  const payload = JSON.parse(stdout)
+  assert.equal(payload.totals.top_misses.length, 2)
+  const common = payload.totals.top_misses.find((miss) => miss.query_hash === queryHash('общий промах'))
+  assert.ok(common, 'в totals.top_misses нет общего query_hash')
+  assert.equal(common.count, 3, 'count должен суммироваться по namespace')
+  assert.ok(common.last_ts > 0)
+  assert.equal(payload.totals.top_misses[0].count, 3, 'топ-5 должен начинаться с самого частого промаха')
+})
+
+test('CLI doctor plain read-only: foreign.db не мутирует, missing namespace не создаётся', (t) => {
+  const dbDir = tempDir(t, 'dsh-memory-cli-doctor-')
+  const foreign = join(dbDir, 'foreign.db')
+  const db = new DatabaseSync(foreign)
+  db.exec('CREATE TABLE custom (id INTEGER PRIMARY KEY, value TEXT)')
+  db.exec("INSERT INTO custom (value) VALUES ('keep')")
+  db.close()
+
+  execFileSync(process.execPath, [cliBin, 'doctor', '--db-path', dbDir, '--json'], { encoding: 'utf8' })
+  const check = new DatabaseSync(foreign)
+  const tables = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name)
+  check.close()
+  assert.deepEqual(tables, ['custom'])
+
+  const missing = spawnSync(process.execPath, [cliBin, 'doctor', '--db-path', dbDir, '--namespace', 'ghost', '--json'], { encoding: 'utf8' })
+  assert.equal(missing.status, 1)
+  assert.equal(existsSync(join(dbDir, 'ghost.db')), false)
 })
 
 test('CLI: подсказка и ошибка аргументов', (t) => {
