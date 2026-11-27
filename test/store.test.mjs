@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { SCHEMA_VERSION, WORKER_BUSY_TIMEOUT_MS, MemoryAccessError, databaseFile, entryHash, openStore } from '../lib/store.js'
+import { memoryStats } from '../lib/metrics.js'
 import { stemText } from '../lib/stemmer.js'
 
 /** Временный каталог на тест; удаляется после него. */
@@ -350,4 +351,67 @@ test('readOnly не создаёт отсутствующую БД', (t) => {
   const dir = tempDir(t)
   assert.throws(() => openStore({ dbPath: dir, namespace: 'missing', readOnly: true }), /не найдена/u)
   assert.equal(existsSync(databaseFile(dir, 'missing')), false)
+})
+
+test('миграция v5: индекс (namespace, source_path, author) и SEARCH по нему', (t) => {
+  const { store } = openTempStore(t)
+
+  const index = store.database
+    .prepare('PRAGMA index_list(entries)')
+    .all()
+    .find((row) => row.name === 'entries_source_lookup')
+  assert.ok(index, 'нет индекса entries_source_lookup (миграция v5)')
+  const columns = store.database.prepare('PRAGMA index_info(entries_source_lookup)').all().map((row) => row.name)
+  assert.deepEqual(columns, ['namespace', 'source_path', 'author'])
+
+  const plan = store.database
+    .prepare("EXPLAIN QUERY PLAN SELECT count(*) FROM entries WHERE namespace = ? AND source_path = ? AND author = 'indexer'")
+    .all('demo', 'docs/a.md')
+    .map((row) => row.detail)
+    .join(' | ')
+  assert.match(plan, /SEARCH entries USING (COVERING )?INDEX entries_source_lookup/, `countIndexedChunks сканирует entries: ${plan}`)
+})
+
+test('readOnly: поиск и статистика работают, мутации — MemoryAccessError', (t) => {
+  const dir = tempDir(t)
+  const writer = openStore({ dbPath: dir, namespace: 'demo', now: () => 1_000 })
+  writer.insertEntry({ kind: 'fact', title: 'Память', text: 'память проекта на SQLite', status: 'verified', confidence: 1 })
+  writer.recordMetric('search', { query_hash: 'hash', hits: 1, latency_ms: 1 })
+  writer.close()
+  const file = databaseFile(dir, 'demo')
+  const before = statSync(file).size
+
+  const readOnly = openStore({ dbPath: dir, namespace: 'demo', readOnly: true })
+  t.after(() => readOnly.close())
+  assert.equal(readOnly.readOnly, true)
+  assert.equal(readOnly.countEntries(), 1)
+  assert.equal(readOnly.searchEntries('SQLite').length, 1)
+  const stats = memoryStats(readOnly)
+  assert.equal(stats.entries, 1)
+  assert.equal(stats.search_count, 1)
+
+  const mutations = [
+    () => readOnly.insertEntry({ kind: 'fact', title: 'B', text: 'b' }),
+    () => readOnly.updateEntry(1, { status: 'stale' }),
+    () => readOnly.upsertSource({ path: 'x.md', sha256: 'x' }),
+    () => readOnly.deleteSource('x.md'),
+    () => readOnly.staleIndexedChunks('x.md', 1),
+    () => readOnly.invalidateBySource({ path: 'x.md' }),
+    () => readOnly.recordMetric('search', {}),
+    () => readOnly.transaction(() => 1),
+    () => readOnly.vacuum(),
+  ]
+  for (const mutate of mutations) {
+    assert.throws(mutate, (error) => error instanceof MemoryAccessError && error.code === 'MEMORY_DB_READONLY')
+  }
+  assert.equal(statSync(file).size, before, 'read-only store изменил файл БД')
+})
+
+test('readOnly не создаёт каталог для отсутствующего namespace', (t) => {
+  const dir = join(tempDir(t), 'memory')
+  assert.throws(
+    () => openStore({ dbPath: dir, namespace: 'ghost', readOnly: true }),
+    (error) => error instanceof MemoryAccessError && error.code === 'MEMORY_DB_READONLY',
+  )
+  assert.equal(existsSync(dir), false, 'read-only создал каталог БД')
 })
