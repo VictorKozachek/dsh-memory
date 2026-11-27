@@ -16,7 +16,9 @@ import {
   METRIC_EVENTS,
   memoryStats,
   queryHash,
+  recordAbMetric,
   recordDispatchMetric,
+  recordRouteMetric,
   recordSearchMetric,
   estimateSavedTokens,
 } from '../lib/metrics.js'
@@ -131,10 +133,21 @@ test('stats на пустой базе — нули, без NaN и исключ�
   assert.deepEqual({ ...stats, db_bytes: 0 }, {
     entries: 0,
     by_status: { draft: 0, verified: 0, stale: 0 },
+    by_author: {},
     namespace: 'demo',
     db_bytes: 0,
     hit_rate: 0,
+    search_count: 0,
+    search_hits: 0,
+    avg_search_ms: null,
+    p50_search_ms: null,
+    p95_search_ms: null,
+    top_misses: [],
     injected_tokens: 0,
+    saved_route_tokens: 0,
+    saved_retrieval_tokens: 0,
+    saved_basis: 'none',
+    net_tokens: 0,
     tokens_saved_estimate: 0,
     dispatch: {
       count: 0,
@@ -178,6 +191,40 @@ test('hit_rate считается по событиям search и округля
   assert.equal(stats.tokens_saved_estimate, 0)
   assert.equal(stats.injected_tokens, 0)
   assert.equal(stats.entries, 0)
+})
+
+test('stats: net_tokens, saved_basis и top_misses честные', (t) => {
+  const store = tempStore(t)
+  recordRouteMetric(store, { layer: 'L1', reason: 'inject', tokensSavedEstimate: 0, injectedTokens: 60 })
+  recordRouteMetric(store, { layer: 'L2', reason: 'cheap', tokensSavedEstimate: 100, injectedTokens: 40 })
+  recordAbMetric(store, { savedTokens: 300, tasks: 5, source: 'AIF-216' })
+  recordSearchMetric(store, { query: 'промах', hits: 0, latencyMs: 10, tokensSaved: 200 })
+  recordSearchMetric(store, { query: 'попадание', hits: 1, latencyMs: 30, tokensSaved: 200 })
+
+  const stats = memoryStats(store)
+  assert.equal(stats.injected_tokens, 100)
+  assert.equal(stats.saved_route_tokens, 100)
+  assert.equal(stats.saved_retrieval_tokens, 300)
+  assert.equal(stats.saved_basis, 'ab')
+  assert.equal(stats.net_tokens, 300)
+  assert.equal(stats.avg_search_ms, 20)
+  assert.equal(stats.search_count, 2)
+  assert.equal(stats.search_hits, 1)
+  assert.equal(stats.top_misses.length, 1)
+  assert.equal(stats.top_misses[0].count, 1)
+  assert.match(stats.top_misses[0].query_hash, /^[0-9a-f]{64}$/)
+  // сниппеты (200+200) экономией не считаются
+  assert.equal(stats.tokens_saved_estimate, 100)
+})
+
+test('stats: без A/B экономия только маршрутная, net может быть отрицательным', (t) => {
+  const store = tempStore(t)
+  recordRouteMetric(store, { layer: 'L2', reason: 'cheap', tokensSavedEstimate: 40, injectedTokens: 100 })
+  const stats = memoryStats(store)
+  assert.equal(stats.saved_route_tokens, 40)
+  assert.equal(stats.saved_retrieval_tokens, 0)
+  assert.equal(stats.saved_basis, 'route')
+  assert.equal(stats.net_tokens, -60)
 })
 
 test('stats не падает на битых и старых событиях', (t) => {
@@ -231,7 +278,7 @@ test('stats: dispatch fallback rate и p50/p95 по ролям', (t) => {
 })
 
 test('METRIC_EVENTS перечисляет события памяти', () => {
-  for (const event of ['search', 'write', 'verify', 'route', 'dispatch']) {
+  for (const event of ['search', 'write', 'verify', 'route', 'dispatch', 'ab']) {
     assert.ok(METRIC_EVENTS.includes(event))
   }
 })

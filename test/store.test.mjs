@@ -8,12 +8,12 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, chmodSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { SCHEMA_VERSION, WORKER_BUSY_TIMEOUT_MS, databaseFile, entryHash, openStore } from '../lib/store.js'
+import { SCHEMA_VERSION, WORKER_BUSY_TIMEOUT_MS, MemoryAccessError, databaseFile, entryHash, openStore } from '../lib/store.js'
 import { stemText } from '../lib/stemmer.js'
 
 /** Временный каталог на тест; удаляется после него. */
@@ -39,6 +39,51 @@ test('открывает БД по пути из конфига и включа�
   assert.ok(existsSync(store.file), 'файл БД не создан')
   assert.equal(store.database.prepare('PRAGMA journal_mode').get().journal_mode, 'wal')
   assert.equal(store.database.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION)
+})
+
+test('создаёт каталог 0700 и файл БД 0600', (t) => {
+  const dir = join(tempDir(t), 'memory')
+  const store = openStore({ dbPath: dir, namespace: 'demo' })
+  t.after(() => store.close())
+  assert.equal(statSync(dir).mode & 0o777, 0o700)
+  assert.equal(statSync(store.file).mode & 0o777, 0o600)
+})
+
+test('БД 444 при своём uid: авто-фикс до 0600 и запись проходит', (t) => {
+  const { dir, store } = openTempStore(t)
+  const file = store.file
+  store.close()
+  chmodSync(file, 0o444)
+
+  const reopened = openStore({ dbPath: dir, namespace: 'demo' })
+  t.after(() => reopened.close())
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  const { id } = reopened.insertEntry({ kind: 'fact', title: 'после фикса', text: 'пишется' })
+  assert.ok(id > 0)
+})
+
+test('чужая БД: MemoryAccessError MEMORY_DB_READONLY без сырого SQLite-текста', (t) => {
+  const { dir, store } = openTempStore(t)
+  const file = store.file
+  store.close()
+
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'getuid')
+  if (descriptor === undefined || descriptor.configurable === false) {
+    t.skip('process.getuid нельзя переопределить в этом рантайме')
+    return
+  }
+  Object.defineProperty(process, 'getuid', { configurable: true, value: () => 99_999 })
+  try {
+    assert.throws(
+      () => openStore({ dbPath: dir, namespace: 'demo' }),
+      (error) => error instanceof MemoryAccessError
+        && error.code === 'MEMORY_DB_READONLY'
+        && error.path === file
+        && !/attempt to write a readonly database/u.test(error.message),
+    )
+  } finally {
+    Object.defineProperty(process, 'getuid', descriptor)
+  }
 })
 
 test('схема содержит sources, entries, entries_fts, metrics и уникальный hash', (t) => {

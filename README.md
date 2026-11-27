@@ -153,7 +153,7 @@ write-back обязан передавать `author` вида `cascade:*`/`mode
 | `memory_write` | записать знание | `{ text, title, kind, sources[], confidence?, status? }` → `{ id, deduped, status }` |
 | `memory_invalidate` | пометить устаревшее | `{ path?, ref? }` → `{ affected }` |
 | `memory_verify` | подтвердить запись | `{ id, verified_by }` → `{ id, status: "verified" }` |
-| `memory_stats` | метрики памяти | `{}` → `{ entries, by_status, hit_rate, injected_tokens, tokens_saved_estimate, dispatch }` |
+| `memory_stats` | метрики памяти | `{}` → `{ entries, by_status, by_author, hit_rate, search_count, avg_search_ms, injected_tokens, saved_route_tokens, saved_retrieval_tokens, saved_basis, net_tokens, top_misses, dispatch }` |
 
 Инструменты регистрируются в `ctx.tools`, когда сервис `tools` становится
 доступен: `apply` ждёт его через `ctx.inject(['tools'], …)` (сервис может
@@ -270,8 +270,13 @@ dsh-memory:
 токенов на ход.
 
 `dsh-memory doctor` показывает размер БД и число записей по namespace;
-`doctor --maintain` удаляет stale по TTL и делает VACUUM по порогу. Реальный
-замер на копии `~/.dsh/memory` — [docs/live-memory-retention.md](docs/live-memory-retention.md).
+`doctor --maintain` удаляет stale по TTL и делает VACUUM по порогу.
+`dsh-memory metrics [--json] [--out FILE]` выгружает честный срез по всем
+namespace (entries, injected/saved/net, hit-rate, avg search ms, top misses).
+Каталог `~/.dsh/memory` при открытии закрывается до `0700`, файлы БД — до
+`0600`; БД с режимом `0444` своего uid чинится автоматически, чужая — даёт
+`MemoryAccessError` с кодом `MEMORY_DB_READONLY`. Реальный замер на копии
+`~/.dsh/memory` — [docs/live-memory-retention.md](docs/live-memory-retention.md).
 
 Пресет `triage` — это дескриптор каскада (`presets/triage.json`: дешёвая модель,
 контракт `ANSWER | NO_ANSWER`, `max_tokens`), а не DSH agent preset: маршрутизацией
@@ -376,11 +381,17 @@ async-каналы пропускает.
 | Инъекция остаётся компактной | размер блока инъекции | ≤ 600 токенов |
 
 Семантика `memory_stats`: `injected_tokens` — расход на инъекции памяти (каждый
-ход добавляет снапшот-блок в историю, поэтому расход копится); `tokens_saved_estimate`
-— экономия только там, где ход обслужен L2 вместо L3, в MVP остаётся 0 до
-калибровки бенчмарком 015. `dsh-token-meter` (если доступен) используется как
-авторитетный оценщик токенов (`estimateMessage`); канала публикации метрик в
-нём нет, метрики живут в собственной таблице `metrics`.
+ход добавляет снапшот-блок в историю, поэтому расход копится);
+`saved_route_tokens` — экономия только там, где ход обслужен L2 вместо L3;
+`saved_retrieval_tokens` — только подтверждённая A/B-замером экономия чтения
+(`ab`-событие, по умолчанию 0, а не оценка сниппетов);
+`net_tokens = saved_route_tokens + saved_retrieval_tokens - injected_tokens` и
+может быть отрицательным; `saved_basis` (`route`/`ab`/`none`) показывает, на
+чём основана цифра. Сниппеты поиска экономией не считаются — это расход
+контекста. `top_misses` содержит только `query_hash`, без текста запросов.
+`dsh-token-meter` (если доступен) используется как авторитетный оценщик
+токенов (`estimateMessage`); канала публикации метрик в нём нет, метрики живут
+в собственной таблице `metrics`.
 
 ## Границы и безопасность
 

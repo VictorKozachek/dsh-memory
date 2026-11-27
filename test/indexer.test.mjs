@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 import { chunkMarkdown, containsSecret, estimateTokens, indexWorkspace, isSecretPath, walkMarkdown } from '../lib/indexer.js'
 import { openStore } from '../lib/store.js'
+import { writeMemory } from '../lib/write.js'
 
 const rootDir = fileURLToPath(new URL('..', import.meta.url))
 const cliBin = join(rootDir, 'bin/dsh-memory.js')
@@ -307,6 +308,37 @@ test('touch без изменения содержимого не переинд
   assert.equal(store.getSource('docs/guide.md').indexed_at, 1_000)
 })
 
+test('memory_write source до индексации не отменяет первое индексирование', (t) => {
+  const root = buildWorkspace(t)
+  const store = openTempStore(t)
+  indexWorkspace({ workspace: root, store, now: () => 1_000 })
+
+  const source = '.kanban/tasks/099.md'
+  writeFile(root, source, '# Задача 099\n\n## Решение\n\nТекст нового решения.\n')
+
+  const cwd = process.cwd()
+  try {
+    process.chdir(root)
+    writeMemory(store, {
+      kind: 'decision',
+      title: 'Заметка 099',
+      text: 'Решение по задаче 099.',
+      sources: [{ path: source }],
+    }, { now: () => 2_000 })
+  } finally {
+    process.chdir(cwd)
+  }
+  assert.ok(store.getSource(source), 'writeMemory должен зарегистрировать source')
+
+  const summary = indexWorkspace({ workspace: root, store, now: () => 3_000 })
+  assert.equal(summary.indexed, 1)
+  assert.ok(summary.chunks >= 1)
+  const chunks = store.database
+    .prepare("SELECT count(*) AS n FROM entries WHERE source_path = ? AND author = 'indexer'")
+    .get(source).n
+  assert.ok(Number(chunks) >= 1, 'файл остался без чанков после writeMemory + index')
+})
+
 test('переиндексация не трогает записи memory.write с тем же source_path', (t) => {
   const root = buildWorkspace(t)
   const store = openTempStore(t)
@@ -408,6 +440,28 @@ test('CLI: DSH_MEMORY_DB и --namespace перекрывают значения 
   const summary = JSON.parse(stdout)
   assert.equal(summary.namespace, 'cli-demo')
   assert.ok(existsSync(join(dbDir, 'cli-demo.db')))
+})
+
+test('CLI: dsh-memory metrics --json и --out отдают стабильный срез', (t) => {
+  const dbDir = tempDir(t, 'dsh-memory-cli-metrics-')
+  for (const namespace of ['alpha', 'beta']) {
+    const store = openStore({ dbPath: dbDir, namespace })
+    store.insertEntry({ kind: 'fact', title: `Запись ${namespace}`, text: 'текст', status: 'verified' })
+    store.close()
+  }
+
+  const stdout = execFileSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--json'], { encoding: 'utf8' })
+  const payload = JSON.parse(stdout)
+  assert.equal(payload.schema, 1)
+  assert.equal(payload.namespaces.length, 2)
+  assert.equal(payload.totals.entries, 2)
+  assert.equal(payload.totals.saved_basis, 'none')
+  assert.equal(payload.totals.net_tokens, 0)
+
+  const out = join(tempDir(t, 'dsh-memory-cli-out-'), 'metrics.json')
+  execFileSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--json', '--out', out], { encoding: 'utf8' })
+  const written = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual(written.totals, payload.totals)
 })
 
 test('CLI: подсказка и ошибка аргументов', (t) => {
