@@ -51,7 +51,7 @@ test('БД v2 с записями открывается на текущую с�
   // 2. Открываем «старую» БД текущим кодом: миграция 3 должна пройти.
   const upgraded = openStore({ dbPath: dir, namespace: 'n' })
   t.after(() => upgraded.close())
-  assert.equal(userVersion(upgraded), 4)
+  assert.equal(userVersion(upgraded), 5)
   const entry = upgraded.getEntry(id)
   assert.equal(entry.title, 'Индексатор')
   assert.equal(entry.status, 'verified')
@@ -65,7 +65,7 @@ test('БД v2 с записями открывается на текущую с�
   upgraded.close()
   const reopened = openStore({ dbPath: dir, namespace: 'n' })
   t.after(() => reopened.close())
-  assert.equal(userVersion(reopened), 4)
+  assert.equal(userVersion(reopened), 5)
   assert.equal(reopened.getEntry(id).text, entry.text)
   assert.ok(searchMemory(reopened, { query: 'индексаторами' }).some((row) => row.id === id))
 })

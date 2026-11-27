@@ -332,3 +332,22 @@ test('busy_timeout host=250мс, worker=5000мс; BUSY метрика пропу
   assert.equal(recorded, false)
   assert.ok(elapsed < 1_000, `запись метрики ждала ${elapsed.toFixed(0)} мс`)
 })
+
+test('readOnly: существующая БД читается без миграций/chmod; запись запрещена', (t) => {
+  const dir = tempDir(t)
+  const store = openStore({ dbPath: dir, namespace: 'demo' })
+  store.insertEntry({ kind: 'fact', title: 'A', text: 'текст', status: 'verified', confidence: 1 })
+  store.close()
+  const before = statSync(databaseFile(dir, 'demo')).mode & 0o777
+  const readOnly = openStore({ dbPath: dir, namespace: 'demo', readOnly: true })
+  t.after(() => readOnly.close())
+  assert.equal(readOnly.countEntries(), 1)
+  assert.throws(() => readOnly.insertEntry({ kind: 'fact', title: 'B', text: 'b', status: 'draft' }), /readonly|read-only|query_only/iu)
+  assert.equal(statSync(databaseFile(dir, 'demo')).mode & 0o777, before)
+})
+
+test('readOnly не создаёт отсутствующую БД', (t) => {
+  const dir = tempDir(t)
+  assert.throws(() => openStore({ dbPath: dir, namespace: 'missing', readOnly: true }), /не найдена/u)
+  assert.equal(existsSync(databaseFile(dir, 'missing')), false)
+})
