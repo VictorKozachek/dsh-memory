@@ -38,12 +38,12 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 
 - настраивать ничего не нужно: память локальная (SQLite FTS5), сеть не используется, ключи не требуются;
 - `dsh-memory index` — индексация markdown-документации вручную (инкрементально, с отсечением секретов);
-- автоиндексация: если индекс пуст, первый ход планирует индексацию markdown в
-  worker-потоке (event loop хода не блокируется), прогресс — в лог; повторный ход
-  не переиндексирует неизменённое (sha256); отключается
-  `DSH_MEMORY_AUTOINDEX=off` или `index.autoindex: false`; это автоиндексация
-  **первого успешного хода**, последующие изменения документов — ручной
-  `dsh-memory index`/следующая задача;
+- автоиндексация: первый ход и refresh по TTL (`index.refresh_ttl_ms`, по
+  умолчанию 10 минут) планируют индексацию markdown в worker-потоке (event loop
+  хода не блокируется), прогресс — в лог; неизменённые файлы не
+  переиндексируются (sha256+mtime), новые/изменённые попадают в память на
+  ближайшем refresh; отключается `DSH_MEMORY_AUTOINDEX=off` или
+  `index.autoindex: false`;
 - планируется позже (вне фазы 0): `dsh-memory doctor` (путь БД, namespace,
   файлы/чанки, отсеянные секреты) и `dsh-memory index --dry-run`;
 - векторы в основной пакет не входят: отдельный
@@ -242,6 +242,7 @@ dsh-memory:
     max_chunk_tokens: 800
     max_files: 5000                                # per-workspace лимит файлов
     max_bytes: 67108864                            # 64 МБ markdown на воркспейс
+    refresh_ttl_ms: 600000                         # TTL свежести индекса, 10 мин
     autoindex: true
   embeddings: { enabled: false, model: "" }   # legacy-поле основного пакета; локальный RAG — в dsh-memory-embeddings (enabled:true)
   verify: { require_source_for_verified: true }
