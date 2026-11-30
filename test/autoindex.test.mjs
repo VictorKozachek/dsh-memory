@@ -210,6 +210,38 @@ test('refresh TTL: старый индекс планирует инкремен
   assert.equal(scheduler.maybeSchedule({ store, workspace: '/tmp/ws', config, env: {} }), true, 'TTL истёк — refresh')
 })
 
+test('mtime-проба: новый/изменённый файл при свежем TTL всё равно планирует refresh (next turn)', (t) => {
+  const workspace = tempDir(t)
+  const dbDir = tempDir(t)
+  const readme = join(workspace, 'README.md')
+  writeFileSync(readme, '# README\n\nисходный текст')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  const clock = 10_000
+  const queue = []
+  const scheduler = createAutoindexScheduler({
+    indexer: indexWorkspace,
+    schedule: (callback) => queue.push(callback),
+    now: () => clock,
+    logger: () => {},
+  })
+  // default TTL 600000: без mtime-пробы new/changed ждали бы 10 минут
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true)
+  queue.shift()()
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), false, 'без изменений не сканируем')
+
+  writeFileSync(join(workspace, 'NEW.md'), '# NEW\n\nновый документ без TTL-ожидания')
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'новый файл должен найтись на следующем ходе')
+  queue.shift()()
+  assert.ok(searchMemory(store, { query: 'новый документ' }).some((row) => row.source_path === 'NEW.md'))
+
+  writeFileSync(readme, '# README\n\nизменённый текст')
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'изменённый mtime должен найтись на следующем ходе')
+  queue.shift()()
+  assert.ok(searchMemory(store, { query: 'изменённый текст' }).some((row) => row.source_path === 'README.md'))
+})
+
 test('новый файл после первого индекса попадает в память на refresh без ручного index', (t) => {
   const workspace = tempDir(t)
   const dbDir = tempDir(t)

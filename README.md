@@ -41,8 +41,9 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 - автоиндексация: первый ход и refresh по TTL (`index.refresh_ttl_ms`, по
   умолчанию 10 минут) планируют индексацию markdown в worker-потоке (event loop
   хода не блокируется), прогресс — в лог; неизменённые файлы не
-  переиндексируются (sha256+mtime), новые/изменённые попадают в память на
-  ближайшем refresh; отключается `DSH_MEMORY_AUTOINDEX=off` или
+  переиндексируются (sha256+mtime), новые/изменённые находятся дешёвой
+  path/mtime-пробой уже на ближайшем ходе (TTL — верхняя граница для полного
+  refresh); отключается `DSH_MEMORY_AUTOINDEX=off` или
   `index.autoindex: false`;
 - планируется позже (вне фазы 0): `dsh-memory doctor` (путь БД, namespace,
   файлы/чанки, отсеянные секреты) и `dsh-memory index --dry-run`;
