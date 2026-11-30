@@ -217,7 +217,7 @@ test('mtime-проба: новый/изменённый файл при свеж
   writeFileSync(readme, '# README\n\nисходный текст')
   const store = openStore({ dbPath: dbDir, namespace: 'demo' })
   t.after(() => store.close())
-  const clock = 10_000
+  let clock = 10_000
   const queue = []
   const scheduler = createAutoindexScheduler({
     indexer: indexWorkspace,
@@ -226,16 +226,18 @@ test('mtime-проба: новый/изменённый файл при свеж
     logger: () => {},
   })
   // default TTL 600000: без mtime-пробы new/changed ждали бы 10 минут
-  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000 } }
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
   assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true)
   queue.shift()()
   assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), false, 'без изменений не сканируем')
 
+  clock += 2_000
   writeFileSync(join(workspace, 'NEW.md'), '# NEW\n\nновый документ без TTL-ожидания')
   assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'новый файл должен найтись на следующем ходе')
   queue.shift()()
   assert.ok(searchMemory(store, { query: 'новый документ' }).some((row) => row.source_path === 'NEW.md'))
 
+  clock += 2_000
   writeFileSync(readme, '# README\n\nизменённый текст')
   assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'изменённый mtime должен найтись на следующем ходе')
   queue.shift()()
@@ -256,7 +258,7 @@ test('новый файл после первого индекса попада�
     now: () => clock,
     logger: () => {},
   })
-  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 1_000 } }
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 1_000, probe_ttl_ms: 1_000 } }
   assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true)
   queue.shift()()
   assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), false, 'свежий индекс не сканируется каждый ход')
@@ -392,4 +394,54 @@ test('--unhandled-rejections=strict: фоновый сбой не валит п�
   `
   const output = execFileSync(process.execPath, ['--unhandled-rejections=strict', '--input-type=module', '-e', script], { encoding: 'utf8' })
   assert.match(output, /ok/u)
+})
+
+test('mtime-проба: throttle не чаще probe_ttl_ms и negative cache секретов/лимита', (t) => {
+  const workspace = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(workspace, 'README.md'), '# README\n\nосновной текст')
+  writeFileSync(join(workspace, 'secret.md'), '# secret\n\nghp_abcdefghijklmnopqrstuvwxyz0123456789\n')
+  writeFileSync(join(workspace, 'extra.md'), '# extra\n\nещё файл')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  let clock = 10_000
+  const queue = []
+  const scheduler = createAutoindexScheduler({
+    indexer: indexWorkspace,
+    schedule: (callback) => queue.push(callback),
+    now: () => clock,
+    logger: () => {},
+  })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true)
+  queue.shift()()
+  // Внутри probe_ttl проба не повторяется (нет walk+stat каждый ход).
+  writeFileSync(join(workspace, 'NEW.md'), '# NEW\n\nновый')
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), false, 'проба должна быть throttled')
+  clock += 1_100
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'после probe_ttl новый файл найден')
+  queue.shift()()
+  // secret.md остался без sources; negative cache не даёт refresh каждый ход.
+  assert.equal(store.getSource('secret.md'), null)
+  clock += 1_100
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), false, 'secret не должен вызывать refresh каждый ход')
+
+  // max_files: пропущенные за cap не должны вызывать refresh каждый ход.
+  const limitedDir = tempDir(t)
+  const limitedStore = openStore({ dbPath: tempDir(t), namespace: 'demo' })
+  t.after(() => limitedStore.close())
+  for (const name of ['a.md', 'b.md', 'c.md']) writeFileSync(join(limitedDir, name), `# ${name}\n\nтекст ${name}`)
+  clock = 20_000
+  const limitedQueue = []
+  const limitedScheduler = createAutoindexScheduler({
+    indexer: indexWorkspace,
+    schedule: (callback) => limitedQueue.push(callback),
+    now: () => clock,
+    logger: () => {},
+  })
+  const limitedConfig = { index: { autoindex: true, include: ['**/*.md'], exclude: [], max_files: 1, refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(limitedScheduler.maybeSchedule({ store: limitedStore, workspace: limitedDir, config: limitedConfig, env: {} }), true)
+  limitedQueue.shift()()
+  clock += 1_100
+  assert.equal(limitedScheduler.maybeSchedule({ store: limitedStore, workspace: limitedDir, config: limitedConfig, env: {} }), false, 'cap-пропуски не должны вызывать refresh каждый ход')
 })
