@@ -154,3 +154,10 @@ test('requireSource:false — ручное исключение только д�
   )
   assert.equal(store.getEntry(reviewerTarget.id).status, 'draft')
 })
+
+test('verify не повышает чанк индексатора', (t) => {
+  const store = tempStore(t)
+  const { id } = store.insertEntry({ kind: 'doc', title: 'Чанк', text: 'текст', status: 'draft', author: 'indexer', sourcePath: 'docs/a.md' })
+  assert.throws(() => verifyMemory(store, { id, verified_by: 'reviewer:1' }), /индексатора/u)
+  assert.equal(store.getEntry(id).status, 'draft')
+})

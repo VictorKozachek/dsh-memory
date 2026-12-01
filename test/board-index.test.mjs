@@ -110,7 +110,7 @@ test('индексируются доска, ADR и README компоненто�
   assert.equal(searchMemory(store, { query: 'API памяти' }, { now: () => NOW }).length, 1)
 })
 
-test('TTL применяется к decision: карточка/ADR живут 180 дней, doc — бессрочно', (t) => {
+test('TTL по классам: decision вечные, doc — бессрочно; cards истекают', (t) => {
   const root = buildWorkspace(t)
   const store = tempStore(t)
   indexWorkspace({ workspace: root, store, now: () => NOW })
@@ -120,8 +120,8 @@ test('TTL применяется к decision: карточка/ADR живут 18
   assert.equal(searchMemory(store, { query: 'SQLite FTS5' }, { now: () => at179 }).length, 1)
 
   const at181 = NOW + 181 * DAY
-  assert.deepEqual(searchMemory(store, { query: 'верификации' }, { now: () => at181 }), [])
-  assert.deepEqual(searchMemory(store, { query: 'SQLite FTS5' }, { now: () => at181 }), [])
+  assert.equal(searchMemory(store, { query: 'верификации' }, { now: () => at181 }).length, 1, 'decision вечные')
+  assert.equal(searchMemory(store, { query: 'SQLite FTS5' }, { now: () => at181 }).length, 1, 'doc не протухает')
   assert.equal(searchMemory(store, { query: 'Корневой README' }, { now: () => at181 }).length, 1, 'doc не протухает')
 })
 

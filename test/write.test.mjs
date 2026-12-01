@@ -330,3 +330,22 @@ test('дубль от модели не понижает уверенность 
   assert.equal(entry.confidence, 0.9, 'модель не подтверждает и не понижает человеческую запись')
   assert.equal(entry.author, 'session-1')
 })
+
+test('автозапись — cards/draft, decision версионируется и старая superseded', (t) => {
+  const store = tempStore(t)
+  const auto = writeMemory(store, input({
+    kind: 'answer',
+    title: 'Ответ каскада',
+    text: 'ответ',
+    sources: [{ ref: 'cascade:L3' }],
+    author: 'cascade:L3',
+  }))
+  assert.equal(store.getEntry(auto.id).class, 'cards')
+  assert.equal(store.getEntry(auto.id).status, 'draft')
+
+  const v1 = writeMemory(store, input({ kind: 'decision', title: 'ADR 1', text: 'решение A', sources: [{ path: 'docs/adr/1.md' }] }))
+  const v2 = writeMemory(store, input({ kind: 'decision', title: 'ADR 1', text: 'решение B', sources: [{ path: 'docs/adr/1.md' }] }))
+  assert.equal(store.getEntry(v2.id).version, 2)
+  assert.equal(store.getEntry(v1.id).superseded_by, v2.id)
+  assert.equal(store.getEntry(v1.id).status, 'stale')
+})

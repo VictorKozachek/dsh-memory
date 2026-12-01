@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { createAutowriteLimiter } from '../lib/autowrite.js'
 import { loadCascadePreset, resolveCascade, runCascade } from '../lib/cascade.js'
 import { DEFAULT_CONFIG } from '../lib/config.js'
 import { memoryStats } from '../lib/metrics.js'
@@ -341,4 +342,17 @@ test('объектный ответ со строкой NO_ANSWER/ANSWER-пун�
     assert.deepEqual(calls, ['l3'])
     assert.equal(store.getEntry(result.entryId).text, 'ответ L3')
   }
+})
+
+
+test('rate-limit автозаписей: ≤N на ключ, пропуск с метрикой, дубль не расходует лимит', async (t) => {
+  const store = tempStore(t)
+  const limiter = createAutowriteLimiter({ limit: 1 })
+  let n = 0
+  const providers = { l2: () => ({ answer: `ответ ${++n}`, tokensSavedEstimate: 1 }) }
+  const first = await runCascade({ store, query: 'карточка #052', providers, config: { cascade: { enabled: true } }, now: () => NOW, writeLimiter: limiter, writeKey: '052:1' })
+  const second = await runCascade({ store, query: 'карточка #052', providers, config: { cascade: { enabled: true } }, now: () => NOW, writeLimiter: limiter, writeKey: '052:1' })
+  assert.equal(first.wroteBack, true)
+  assert.equal(second.wroteBack, false)
+  assert.ok(store.listMetrics({ event: 'write_rate_limited' }).length >= 1)
 })
