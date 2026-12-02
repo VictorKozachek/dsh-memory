@@ -5,6 +5,14 @@
 
 ## Dedupe
 
+Точные команды (default `--limit=100000`; в прогоне указан явно):
+
+```bash
+node bin/dsh-memory.js dedupe --dry-run --db-path /tmp/dsh-053-aif --namespace aif-project --limit 50000 --json
+node bin/dsh-memory.js dedupe --apply --db-path /tmp/dsh-053-aif --namespace aif-project --limit 50000 --json
+node bin/dsh-memory.js doctor --db-path /tmp/dsh-053-aif --namespace aif-project --maintain --json
+```
+
 - dry-run: `groups=3783`, изменений 0;
 - apply: `merged=15715`, entries **49 869 → 34 154**, архив **15 715**;
 - canonical: `verified` > `draft`, больше источников, старше/длиннее;

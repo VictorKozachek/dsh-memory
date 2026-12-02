@@ -411,3 +411,12 @@ test('memory_stats использует retention.draft_age_days', async (t) => 
   const stats = await byName.get('memory_stats').execute({}, exec)
   assert.equal(stats.drafts_aged, 1)
 })
+
+test('memory.dedupe использует config.dedupe.threshold', (t) => {
+  const { memory, dir } = setup(t, { config: { dedupe: { threshold: 0.5 } } })
+  const store = memory.storeFor(dir)
+  store.insertEntry({ kind: 'fact', title: 'Память', text: 'память проекта хранит документы SQLite' })
+  store.insertEntry({ kind: 'fact', title: 'Память', text: 'память проекта хранит документы SQLite и FTS' })
+  const report = memory.dedupe({ dryRun: true })
+  assert.ok(report.groups.length >= 1)
+})

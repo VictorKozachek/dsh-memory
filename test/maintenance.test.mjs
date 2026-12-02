@@ -21,7 +21,7 @@ function tempDir(t) {
   return dir
 }
 
-test('maintainStore удаляет stale по TTL и делает VACUUM по порогу', (t) => {
+test('maintainStore архивирует stale по TTL и делает VACUUM по порогу', (t) => {
   const dir = tempDir(t)
   const store = openStore({ dbPath: dir, namespace: 'demo', now: () => 1_000 })
   t.after(() => store.close())
@@ -41,7 +41,7 @@ test('maintainStore удаляет stale по TTL и делает VACUUM по п
   assert.equal(result.pruned, 1)
   assert.equal(result.vacuumed, true)
   assert.equal(store.countEntries(), 0)
-  assert.ok(result.after <= result.before)
+  assert.equal(result.archived, 1)
 })
 
 test('memoryStats показывает namespace и размер БД', (t) => {

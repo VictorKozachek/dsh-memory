@@ -72,7 +72,7 @@ test('разные факты с общими словами не сливают
 test('retention: 1000 draft/stale → архив, не DELETE; stats/search/размер', (t) => {
   const store = tempStore(t)
   for (let index = 0; index < 1_000; index += 1) {
-    store.insertEntry({
+    const { id } = store.insertEntry({
       kind: index % 2 === 0 ? 'answer' : 'fact',
       title: `Старое ${index}`,
       text: `старый текст ${index}`,
@@ -81,6 +81,10 @@ test('retention: 1000 draft/stale → архив, не DELETE; stats/search/ра
       createdAt: NOW - 100 * 24 * 60 * 60 * 1_000,
       updatedAt: NOW - 100 * 24 * 60 * 60 * 1_000,
     })
+    if (index === 0) {
+      store.updateEntry(id, { sourcePath: 'docs/old.md' })
+      store.addEntrySources(id, [{ path: 'docs/old.md' }])
+    }
   }
   const before = store.countEntries()
   const result = maintainStore(store, { now: () => NOW, vacuumThresholdBytes: 0 })
@@ -91,6 +95,8 @@ test('retention: 1000 draft/stale → архив, не DELETE; stats/search/ра
   assert.equal(memoryStats(store).archived, 1_000)
   assert.equal(searchMemory(store, { query: 'старый текст' }).length, 0)
   assert.equal(result.vacuumed, true)
+  assert.ok(result.after < result.before, 'VACUUM должен уменьшить файл')
+  assert.deepEqual(JSON.parse(store.getArchived(1).sources), [{ path: 'docs/old.md', ref: null }])
 })
 
 
@@ -109,4 +115,30 @@ test('CLI dedupe: --dry-run не меняет, --apply сливает', (t) => {
   const applied = JSON.parse(execFileSync(process.execPath, [cli, 'dedupe', '--apply', '--db-path', dir, '--namespace', 'demo', '--json'], { encoding: 'utf8' }))
   assert.equal(applied.merged, 1)
   assert.equal(applied.entries_after, 1)
+})
+
+
+test('dedupe --dry-run не падает на БД без archive (v6/readOnly)', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-dedupe-v6-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = openStore({ dbPath: dir, namespace: 'demo' })
+  store.insertEntry({ kind: 'fact', title: 'A', text: 'одинаковый текст' })
+  store.insertEntry({ kind: 'fact', title: 'a', text: 'одинаковый текст' })
+  store.database.exec('DROP TABLE archive')
+  store.close()
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '../bin/dsh-memory.js')
+  const out = JSON.parse(execFileSync(process.execPath, [cli, 'dedupe', '--dry-run', '--db-path', dir, '--namespace', 'demo', '--json'], { encoding: 'utf8' }))
+  assert.equal(out.dry_run, true)
+  assert.equal(out.archived, 0)
+})
+
+test('maintainStore соблюдает переданные cards/draft TTL', (t) => {
+  const store = tempStore(t)
+  const old = NOW - 20 * 24 * 60 * 60 * 1_000
+  const cardOld = store.insertEntry({ kind: 'answer', title: 'card 20d', text: 'card old', status: 'verified', class: 'cards', createdAt: old, updatedAt: old })
+  const cardNew = store.insertEntry({ kind: 'answer', title: 'card 10d', text: 'card new', status: 'verified', class: 'cards', createdAt: NOW - 10 * 24 * 60 * 60 * 1_000, updatedAt: NOW })
+  const result = maintainStore(store, { now: () => NOW, cardsTtlMs: 14 * 24 * 60 * 60 * 1_000, draftRetentionMs: 7 * 24 * 60 * 60 * 1_000 })
+  assert.equal(result.archived, 1)
+  assert.ok(store.getArchived(cardOld.id))
+  assert.equal(store.getArchived(cardNew.id), null)
 })
