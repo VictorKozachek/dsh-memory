@@ -132,6 +132,7 @@ test('stats на пустой базе — нули, без NaN и исключ�
   assert.ok(stats.db_bytes > 0, 'размер БД должен быть виден')
   assert.deepEqual({ ...stats, db_bytes: 0 }, {
     entries: 0,
+    archived: 0,
     by_status: { draft: 0, verified: 0, stale: 0 },
     by_author: {},
     class_counts: {},

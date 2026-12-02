@@ -73,7 +73,7 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.deepEqual(item.properties.status.enum, ['verified', 'draft'])
   const statsSchema = byName.get('memory_stats').output.schema
   assert.deepEqual(Object.keys(statsSchema.properties).sort(), [
-    'avg_search_ms', 'by_author', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'entries',
+    'archived', 'avg_search_ms', 'by_author', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'entries',
     'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft', 'knowledge_entries', 'knowledge_verified',
     'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms', 'saved_basis', 'saved_retrieval_tokens',
     'saved_route_tokens', 'search_count', 'search_hits', 'tokens_saved_estimate', 'top_misses',
@@ -410,4 +410,13 @@ test('memory_stats использует retention.draft_age_days', async (t) => 
   memory.storeFor(dir).insertEntry({ kind: 'answer', title: 'Старый draft', text: 'текст', status: 'draft', author: 'cascade:L3', createdAt: Date.now() - 2 * 24 * 60 * 60 * 1_000 })
   const stats = await byName.get('memory_stats').execute({}, exec)
   assert.equal(stats.drafts_aged, 1)
+})
+
+test('memory.dedupe использует config.dedupe.threshold', (t) => {
+  const { memory, dir } = setup(t, { config: { dedupe: { threshold: 0.5 } } })
+  const store = memory.storeFor(dir)
+  store.insertEntry({ kind: 'fact', title: 'Память', text: 'память проекта хранит документы SQLite' })
+  store.insertEntry({ kind: 'fact', title: 'Память', text: 'память проекта хранит документы SQLite и FTS' })
+  const report = memory.dedupe({ dryRun: true })
+  assert.ok(report.groups.length >= 1)
 })
