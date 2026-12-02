@@ -28,7 +28,7 @@ const CASES = [
   ['slack', 'xoxb-1234567890-abcdef'],
   ['aws', 'AKIAIOSFODNN7EXAMPLE'],
   ['pem', '-----BEGIN RSA PRIVATE KEY-----\nMIIE'],
-  ['bearer', 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345'],
+  ['bearer', 'Authorization: Bearer 9f8e7d6c5b4a39281706f5e4d3c2b1a0'],
   ['password', 'password=SuperSecret123'],
 ]
 
@@ -78,4 +78,47 @@ test('namespace A не читает/не пишет B; ../ не выходит �
   const rel = relative(dir, traversal)
   assert.equal(rel.startsWith('..' + sep), false, `path traversal: ${traversal}`)
   assert.equal(traversal.startsWith(dir + sep), true)
+})
+
+test('описания паттернов и безопасные значения не блокируются', (t) => {
+  const store = tempStore(t)
+  const descriptions = [
+    'Формат: password=<значение> или password=example123 — это placeholder.',
+    'Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345 — пример из документации.',
+    'PEM начинается строкой -----BEGIN … PRIVATE KEY-----, но здесь описание.',
+    'Маркеры glpat-, ghp_, github_pat_ и xoxb- описаны в спеке без значений.',
+    'Высокоэнтропийные строки ищутся, но описание не является секретом.',
+  ]
+  for (const text of descriptions) {
+    const { id } = writeMemory(store, { kind: 'doc', title: 'Документация', text, sources: [{ path: 'docs/guide.md' }] })
+    assert.ok(id > 0, `должно записаться: ${text}`)
+  }
+})
+
+test('high-entropy не блокирует пути, UUID и sha-дайджесты', (t) => {
+  const store = tempStore(t)
+  const uuid = 'a7941395-72de-4f01-8ea6-9dd6d9619a7f'
+  const sha = 'a'.repeat(64)
+  const path = '/Users/victor/projects/dsh-memory/docs/very-long-artifact-name.md'
+  assert.equal(containsSecret(path), false)
+  assert.equal(containsSecret(uuid), false)
+  assert.equal(containsSecret(sha), false)
+  const { id } = writeMemory(store, { kind: 'fact', title: 'Путь', text: `${path}\n${uuid}\n${sha}`, sources: [{ path: 'docs/a.md' }] })
+  assert.ok(id > 0)
+})
+
+test('секрет в title и payload метрики не содержит значения', (t) => {
+  const store = tempStore(t)
+  const secret = 'glpat-abcdefghijklmnopqrst'
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: secret, text: 'ok', sources: [{ ref: 'x' }] }), (error) => {
+    assert.equal(error.code, 'MEMORY_SECRET')
+    assert.equal(error.categories.includes('gitlab-pat'), true)
+    assert.equal(String(error.stack).includes(secret), false)
+    return true
+  })
+  const events = store.listMetrics({ event: 'write_blocked' })
+  assert.ok(events.length >= 1)
+  const serialized = JSON.stringify(events)
+  assert.equal(serialized.includes(secret), false)
+  assert.equal(serialized.includes('SuperSecret'), false)
 })
