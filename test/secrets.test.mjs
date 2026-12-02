@@ -223,3 +223,18 @@ test('base64 с коротким первым сегментом блокиру�
     assert.ok(written.id > 0)
   }
 })
+
+test('31/31 base64 блокируется; путь без ext и tar.gz проходят', (t) => {
+  const store = tempStore(t)
+  const a = '9f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  const b = '6a5b4c3d2e1f00112233445566778899'
+  const secret = `${a}/${b}`
+  assert.equal(containsSecret(secret), true)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: secret, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: secret }] }), /MEMORY_SECRET/u)
+  const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  for (const path of [`long-project-name-123/${hex}`, `${hex}.tar.gz`, `storage/${hex}`]) {
+    const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
+    assert.ok(written.id > 0, path)
+  }
+})
