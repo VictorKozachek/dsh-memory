@@ -162,3 +162,14 @@ test('реальный sha256 в docs с контекстом пишется, б
   assert.ok(id > 0)
   assert.throws(() => writeMemory(store, { kind: 'doc', title: 'x', text: digest, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
 })
+
+test('sources: random hex ref блокируется, path/commit sha проходят', (t) => {
+  const store = tempStore(t)
+  const digest = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: digest }] }), /MEMORY_SECRET/u)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: `token ${digest}` }] }), /MEMORY_SECRET/u)
+  const pathWrite = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path: `docs/artifacts/${digest}.md` }] })
+  assert.ok(pathWrite.id > 0)
+  const commitWrite = writeMemory(store, { kind: 'fact', title: 'commit', text: 'ok', sources: [{ ref: `commit: ${digest}` }] })
+  assert.ok(commitWrite.id > 0)
+})
