@@ -182,3 +182,15 @@ test('hex-секрет с завершающей точкой не считае�
   const pathWrite = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path: `docs/artifacts/${digest}.md` }] })
   assert.ok(pathWrite.id > 0)
 })
+
+test('base64/base64url high-entropy с /_- блокируется, URL/путь проходит', (t) => {
+  const store = tempStore(t)
+  const b64 = 'QWxhZGRpbjpvcGVuIHNlc2FtZV9hbmRfbW9yZV9yYW5kb21fYmFzZTY0LXNlY3JldA=='
+  assert.equal(containsSecret(b64), true)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: b64, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: b64 }] }), /MEMORY_SECRET/u)
+  const pathWrite = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path: 'docs/artifacts/very-long-artifact-name-for-the-project.md' }] })
+  assert.ok(pathWrite.id > 0)
+  const urlWrite = writeMemory(store, { kind: 'fact', title: 'url', text: 'see https://example.com/docs/very-long-artifact-name-for-the-project', sources: [{ ref: 'x' }] })
+  assert.ok(urlWrite.id > 0)
+})
