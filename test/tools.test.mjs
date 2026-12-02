@@ -14,7 +14,7 @@ import test from 'node:test'
 import * as plugin from '../lib/index.js'
 
 /** Мок ctx.tools, запоминающий определения. */
-function setup(t, { withTools = true } = {}) {
+function setup(t, { withTools = true, config = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-tools-'))
   const registered = []
   const disposers = []
@@ -33,7 +33,7 @@ function setup(t, { withTools = true } = {}) {
       },
     }
   }
-  plugin.apply(ctx, { db_path: dir, namespace: 'demo' })
+  plugin.apply(ctx, { db_path: dir, namespace: 'demo', ...config })
   t.after(() => {
     try { memory.storeFor(process.cwd()).close() } catch {}
     rmSync(dir, { recursive: true, force: true })
@@ -73,7 +73,8 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.deepEqual(item.properties.status.enum, ['verified', 'draft'])
   const statsSchema = byName.get('memory_stats').output.schema
   assert.deepEqual(Object.keys(statsSchema.properties).sort(), [
-    'avg_search_ms', 'by_author', 'by_status', 'db_bytes', 'dispatch', 'entries', 'hit_rate', 'injected_tokens',
+    'avg_search_ms', 'by_author', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'entries',
+    'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft', 'knowledge_entries', 'knowledge_verified',
     'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms', 'saved_basis', 'saved_retrieval_tokens',
     'saved_route_tokens', 'search_count', 'search_hits', 'tokens_saved_estimate', 'top_misses',
   ])
@@ -147,6 +148,13 @@ test('memory_stats и ошибки инструментов: ошибка не �
   const stats = await byName.get('memory_stats').execute({}, exec)
   assert.equal(typeof stats.entries, 'number')
   assert.ok(Object.hasOwn(stats, 'dispatch'))
+  assert.equal(typeof stats.indexer_chunks, 'number')
+  assert.equal(typeof stats.knowledge_verified, 'number')
+  assert.equal(typeof stats.drafts_aged, 'number')
+  assert.ok(stats.class_counts !== undefined)
+  const text = byName.get('memory_stats').output.render({}, stats)[0].text
+  assert.match(text, /indexer/u)
+  assert.match(text, /knowledge verified/u)
 
   await assert.rejects(
     () => byName.get('memory_write').execute({ title: '', text: 'x', kind: 'fact' }, exec),
@@ -394,4 +402,12 @@ test('apply+ход+tool: openStore один раз на namespace, повтор�
 
   memory.search({ query: 'anything' }, { workspace: dir })
   assert.equal(opened, 1, 'повторный tool не открывает соединение')
+})
+
+
+test('memory_stats использует retention.draft_age_days', async (t) => {
+  const { memory, byName, exec, dir } = setup(t, { config: { retention: { draft_age_days: 1, cards_days: 21, autowrite_per_turn: 3 } } })
+  memory.storeFor(dir).insertEntry({ kind: 'answer', title: 'Старый draft', text: 'текст', status: 'draft', author: 'cascade:L3', createdAt: Date.now() - 2 * 24 * 60 * 60 * 1_000 })
+  const stats = await byName.get('memory_stats').execute({}, exec)
+  assert.equal(stats.drafts_aged, 1)
 })

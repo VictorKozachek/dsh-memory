@@ -723,3 +723,29 @@ test('L2-attempt latency измеряется вокруг провайдера'
   store.close()
   assert.ok(attempt.payload.latency_ms >= 15, `latency=${attempt.payload.latency_ms}`)
 })
+
+test('host L3 write-back ограничен rate-limit и пишет метрику', async (t) => {
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { inject: { enabled: false }, cascade: { enabled: true }, retention: { autowrite_per_turn: 1 } },
+    cascadeProviders: { l2: () => 'NO_ANSWER' },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('17 × 23')],
+    turn: 3,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const stream = ctx.listeners.find((item) => item.event === 'agent/assistant-stream')
+  assert.ok(stream)
+  for (const attemptId of ['a1', 'a2']) {
+    stream.handler({ frame: { type: 'start', turn: 3, attemptId } })
+    stream.handler({ frame: { type: 'chunk', attemptId, chunk: { type: 'text-delta', text: `ответ ${attemptId}` } } })
+  }
+  stream.handler({ frame: { type: 'end', attemptId: 'a1' } })
+  stream.handler({ frame: { type: 'end', attemptId: 'a2' } })
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  assert.equal(store.database.prepare("SELECT count(*) AS n FROM entries WHERE kind = 'answer'").get().n, 1)
+  assert.ok(store.listMetrics({ event: 'write_rate_limited' }).length >= 1)
+})

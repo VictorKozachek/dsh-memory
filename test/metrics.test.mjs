@@ -134,6 +134,12 @@ test('stats на пустой базе — нули, без NaN и исключ�
     entries: 0,
     by_status: { draft: 0, verified: 0, stale: 0 },
     by_author: {},
+    class_counts: {},
+    indexer_chunks: 0,
+    knowledge_entries: 0,
+    knowledge_verified: 0,
+    knowledge_draft: 0,
+    drafts_aged: 0,
     namespace: 'demo',
     db_bytes: 0,
     hit_rate: 0,
@@ -293,4 +299,18 @@ test('search-событие несёт флаг injected', (t) => {
   recordSearchMetric(store, { query: 'память', hits: 0, latencyMs: 1 })
   const metrics = store.listMetrics({ event: 'search' })
   assert.equal(metrics[1].payload.injected, false)
+})
+
+test('stats разделяет indexer_chunks и knowledge_verified, drafts_aged', (t) => {
+  const store = tempStore(t)
+  store.insertEntry({ kind: 'doc', title: 'Чанк', text: 'чанк', status: 'verified', author: 'indexer' })
+  store.insertEntry({ kind: 'fact', title: 'Знание', text: 'знание', status: 'verified', author: 'session-1' })
+  store.insertEntry({ kind: 'answer', title: 'Черновик', text: 'черновик', status: 'draft', author: 'cascade:L3', createdAt: NOW - 10 * 24 * 60 * 60 * 1_000 })
+  const stats = memoryStats(store, { now: NOW })
+  assert.equal(stats.indexer_chunks, 1)
+  assert.equal(stats.knowledge_entries, 2)
+  assert.equal(stats.knowledge_verified, 1)
+  assert.equal(stats.knowledge_draft, 1)
+  assert.equal(stats.drafts_aged, 1)
+  assert.equal(stats.by_status.verified, 2)
 })

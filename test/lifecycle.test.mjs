@@ -174,19 +174,31 @@ test('TTL применяется при выборке: 180/60/30 дней, doc 
     oldFact: add(store, { kind: 'fact', title: 'Факт старый', text: 'маркер ттл старый', status: 'verified', createdAt: NOW - 61 * DAY }),
     freshDecision: add(store, { kind: 'decision', title: 'Решение свежее', text: 'маркер ттл решение свежее', status: 'verified', createdAt: NOW - 179 * DAY }),
     oldDecision: add(store, { kind: 'decision', title: 'Решение старое', text: 'маркер ттл решение старое', status: 'verified', createdAt: NOW - 181 * DAY }),
-    freshAnswer: add(store, { kind: 'answer', title: 'Ответ свежий', text: 'маркер ттл ответ свежий', status: 'verified', createdAt: NOW - 29 * DAY }),
-    oldAnswer: add(store, { kind: 'answer', title: 'Ответ старый', text: 'маркер ттл ответ старый', status: 'verified', createdAt: NOW - 31 * DAY }),
+    freshAnswer: add(store, { kind: 'answer', title: 'Ответ свежий', text: 'маркер ттл ответ свежий', status: 'verified', createdAt: NOW - 20 * DAY }),
+    oldAnswer: add(store, { kind: 'answer', title: 'Ответ старый', text: 'маркер ттл ответ старый', status: 'verified', createdAt: NOW - 22 * DAY }),
     oldDoc: add(store, { kind: 'doc', title: 'Документ', text: 'маркер ттл документ', status: 'verified', createdAt: NOW - 1_000 * DAY }),
   }
 
   const results = searchMemory(store, { query: 'маркер ттл', status: 'all', k: 20 }, { now: () => NOW })
   const ids = results.map((result) => result.id)
 
-  for (const key of ['freshFact', 'freshDecision', 'freshAnswer', 'oldDoc']) {
+  for (const key of ['freshFact', 'freshDecision', 'oldDecision', 'freshAnswer', 'oldDoc']) {
     assert.ok(ids.includes(entries[key].id), `${key} должен быть найден`)
   }
-  for (const key of ['oldFact', 'oldDecision', 'oldAnswer']) {
+  for (const key of ['oldFact', 'oldAnswer']) {
     assert.ok(!ids.includes(entries[key].id), `${key} просрочен и не должен быть найден`)
   }
-  assert.equal(results.length, 4)
+  assert.equal(results.length, 5)
+})
+
+test('TTL по классам: cards истекают, decisions вечные, doc не скрывается', (t) => {
+  const store = tempStore(t)
+  const old = 1_000 * DAY
+  const cards = store.insertEntry({ kind: 'answer', title: 'Карточка', text: 'маркер класса карточка', status: 'verified', class: 'cards', createdAt: NOW - 22 * DAY })
+  const decisions = store.insertEntry({ kind: 'decision', title: 'Решение', text: 'маркер класса решение', status: 'verified', class: 'decisions', createdAt: NOW - old })
+  const doc = store.insertEntry({ kind: 'doc', title: 'Документ', text: 'маркер класса документ', status: 'verified', class: 'facts', createdAt: NOW - old })
+  const ids = searchMemory(store, { query: 'маркер класса', k: 10 }, { now: () => NOW }).map((row) => row.id)
+  assert.equal(ids.includes(cards.id), false)
+  assert.equal(ids.includes(decisions.id), true)
+  assert.equal(ids.includes(doc.id), true)
 })
