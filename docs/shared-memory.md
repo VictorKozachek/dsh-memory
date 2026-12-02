@@ -23,8 +23,12 @@ shared:
   hash, поле `scope: local|shared`; `k`/600-токенный бюджет общие.
 - `memory_write({scope:"shared"})` — только `fact`/`decision`, всегда draft,
   secret-фильтр, дедуп по hash и union `entry_sources`.
-- `memory_verify` локального fact/decision зеркалит в shared как verified;
-  повтор идемпотентен.
+- `memory_verify` локального fact/decision зеркалит в shared как verified
+  (если `promote_on_verify`), повтор идемпотентен; shared-draft можно
+  верифицировать явно `memory_verify({scope:"shared", id, verified_by})`.
+- `shared.kinds` ограничивает и запись, и shared-поиск; `require_verified:false`
+  допускает shared-draft в поиск; `inject:false` отключает только инъекцию, не
+  `memory_search`.
 - Cards/answers/autowrite/TTL остаются локальными.
 - `shared.enabled=false` или битый `shared.db` → warn и local-only, ход не
   падает.
