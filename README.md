@@ -249,6 +249,7 @@ dsh-memory:
   embeddings: { enabled: false, model: "" }   # legacy-поле основного пакета; локальный RAG — в dsh-memory-embeddings (enabled:true)
   verify: { require_source_for_verified: true }
   retention: { cards_days: 21, draft_age_days: 7, autowrite_per_turn: 3 }
+  # dedupe.threshold: 0.9 — near-duplicate merge; stale/cards/drafts уходят в archive
   router: { enabled: false, confidence_threshold: 0.6, timeout_ms: 5000 }
   dispatcher:
     enabled: false                                 # фаза 5, по умолчанию выключен
