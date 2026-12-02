@@ -194,3 +194,17 @@ test('base64/base64url high-entropy с /_- блокируется, URL/путь 
   const urlWrite = writeMemory(store, { kind: 'fact', title: 'url', text: 'see https://example.com/docs/very-long-artifact-name-for-the-project', sources: [{ ref: 'x' }] })
   assert.ok(urlWrite.id > 0)
 })
+
+test('base64 со слэшем в середине блокируется; нестандартные пути с .md проходят', (t) => {
+  const store = tempStore(t)
+  const left = '9f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  const right = '6a5b4c3d2e1f00112233445566778899'
+  const secret = `${left}/${right}`
+  assert.equal(containsSecret(secret), true)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: secret, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: secret }] }), /MEMORY_SECRET/u)
+  for (const path of [`artifacts/${right}.md`, `storage/${right}.md`]) {
+    const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
+    assert.ok(written.id > 0)
+  }
+})
