@@ -183,3 +183,15 @@ test('promote не копирует секрет local→shared, local verify у
   assert.equal(result.status, 'verified')
   assert.equal(memory.sharedStoreFor(a).findEntryByHash(memory.storeFor(a).getEntry(local.id).hash), null)
 })
+
+test('share пропускает verified fact без источника', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-share-nosrc-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const source = openStore({ dbPath: dir, namespace: 'src' })
+  source.insertEntry({ kind: 'fact', title: 'No source', text: 'no source fact', status: 'verified' })
+  source.close()
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '../bin/dsh-memory.js')
+  const out = JSON.parse(execFileSync(process.execPath, [cli, 'share', '--from', 'src', '--db-path', dir, '--apply', '--json'], { encoding: 'utf8' }))
+  assert.equal(out.copied, 0)
+  assert.equal(out.reasons['no-source'], 1)
+})
