@@ -63,7 +63,7 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.match(search.description, /verified/i)
   const item = search.output.schema.items
   assert.deepEqual(Object.keys(item.properties).sort(), [
-    'confidence', 'id', 'score', 'snippet', 'source_path', 'source_ref', 'status', 'title',
+    'confidence', 'id', 'scope', 'score', 'snippet', 'source_path', 'source_ref', 'status', 'title',
   ])
   assert.deepEqual(item.required.sort(), ['confidence', 'id', 'score', 'snippet', 'status', 'title'])
   assert.ok(item.required.includes('id'))
@@ -76,7 +76,7 @@ test('apply регистрирует пять memory.* с входными сх�
     'archived', 'avg_search_ms', 'by_author', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'entries',
     'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft', 'knowledge_entries', 'knowledge_verified',
     'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms', 'saved_basis', 'saved_retrieval_tokens',
-    'saved_route_tokens', 'search_count', 'search_hits', 'tokens_saved_estimate', 'top_misses',
+    'saved_route_tokens', 'search_count', 'search_hits', 'shared', 'tokens_saved_estimate', 'top_misses',
   ])
   assert.ok(statsSchema.required.includes('entries'))
   assert.ok(statsSchema.properties.by_status.required.includes('draft'))

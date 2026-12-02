@@ -248,6 +248,7 @@ dsh-memory:
     autoindex: true
   embeddings: { enabled: false, model: "" }   # legacy-поле основного пакета; локальный RAG — в dsh-memory-embeddings (enabled:true)
   verify: { require_source_for_verified: true }
+  shared: { enabled: false, namespace: shared, db_path: ~/.dsh/memory, kinds: [fact, decision], require_verified: true, inject: true, promote_on_verify: true }
   retention: { cards_days: 21, draft_age_days: 7, autowrite_per_turn: 3 }
   # dedupe.threshold: 0.9 — near-duplicate merge (memory.dedupe); CLI — --threshold
   # standalone CLI doctor TTL — --cards-days/--draft-days (профиль DSH не читает)

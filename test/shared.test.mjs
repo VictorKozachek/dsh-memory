@@ -1,0 +1,120 @@
+/**
+ * Тесты shared local/shared hybrid (спека 006): A/B, дедуп, утечка docs, секреты.
+ */
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+
+import * as plugin from '../lib/index.js'
+import { buildMemoryBlockAsync } from '../lib/inject.js'
+import { openStore } from '../lib/store.js'
+import { writeMemory } from '../lib/write.js'
+
+function setup(t) {
+  const dbDir = mkdtempSync(join(tmpdir(), 'dsh-memory-shared-'))
+  const a = mkdtempSync(join(tmpdir(), 'dsh-memory-a-'))
+  const b = mkdtempSync(join(tmpdir(), 'dsh-memory-b-'))
+  const registered = []
+  const ctx = {
+    on: () => {},
+    effect: () => {},
+    provide: (name, service) => { if (name === 'memory') ctx.memory = service },
+    logger: { debug: () => {}, info: () => {}, warn: () => {} },
+    tools: { register: (definition) => { registered.push(definition); return () => {} } },
+  }
+  plugin.apply(ctx, {
+    db_path: dbDir,
+    namespace: 'auto',
+    shared: { enabled: true, namespace: 'shared', db_path: dbDir, kinds: ['fact', 'decision'], require_verified: true, inject: true, promote_on_verify: true },
+  })
+  t.after(() => {
+    for (const workspace of [a, b]) { try { ctx.memory.storeFor(workspace).close() } catch {} }
+    try { ctx.memory.sharedStoreFor(a)?.close() } catch {}
+    for (const dir of [dbDir, a, b]) rmSync(dir, { recursive: true, force: true })
+  })
+  const byName = new Map(registered.map((definition) => [definition.name, definition]))
+  return { memory: ctx.memory, a, b, byName }
+}
+
+test('A пишет shared fact → B находит; docs A не утекают', async (t) => {
+  const { memory, a, b, byName } = setup(t)
+  const shared = memory.sharedStoreFor(a)
+  const fact = writeMemory(shared, { kind: 'fact', title: 'Общий факт', text: 'общий факт про SQLite', sources: [{ ref: 'task/062' }], author: 'session-a' })
+  shared.updateEntry(fact.id, { status: 'verified' })
+  const found = await memory.search({ query: 'общий факт' }, { workspace: b })
+  assert.ok(found.some((row) => row.scope === 'shared' && row.title === 'Общий факт'))
+  writeMemory(memory.storeFor(a), { kind: 'doc', title: 'Docs A', text: 'локальный документ A' })
+  const leaked = await memory.search({ query: 'локальный документ A' }, { workspace: b })
+  assert.equal(leaked.length, 0)
+  assert.ok(byName.get('memory_write'))
+})
+
+test('memory_write scope shared: только fact/decision, секрет отклонён, дедуп A/B; verify promoted', async (t) => {
+  const { memory, a, b, byName } = setup(t)
+  const execA = { agent: { session: { header: { cwd: a } } } }
+  const execB = { agent: { session: { header: { cwd: b } } } }
+  const write = byName.get('memory_write')
+  await assert.rejects(() => write.execute({ scope: 'shared', kind: 'answer', title: 'card', text: 'card' }, execA), /fact\/decision|shared/u)
+  await assert.rejects(() => write.execute({ scope: 'shared', kind: 'fact', title: 'secret', text: 'AKIAIOSFODNN7EXAMPLE' }, execA), /секрет|secret/u)
+
+  const first = await write.execute({ scope: 'shared', kind: 'fact', title: 'A факт', text: 'одинаковый факт A', sources: [{ ref: 'a' }] }, execA)
+  const second = await write.execute({ scope: 'shared', kind: 'fact', title: 'A факт', text: 'одинаковый факт A', sources: [{ ref: 'b' }] }, execB)
+  assert.equal(first.id, second.id)
+  assert.equal(memory.sharedStoreFor(a).listEntrySources(first.id).length, 2)
+
+  const local = writeMemory(memory.storeFor(a), { kind: 'fact', title: 'Локальный факт', text: 'локальный факт для shared', sources: [{ path: 'docs/a.md' }], author: 'session-a' })
+  await byName.get('memory_verify').execute({ id: local.id, verified_by: 'reviewer:1' }, execA)
+  const sharedEntry = memory.sharedStoreFor(a).findEntryByHash(local.hash ?? memory.storeFor(a).getEntry(local.id)?.hash)
+  assert.ok(sharedEntry)
+  assert.equal(sharedEntry.status, 'verified')
+  const stats = await byName.get('memory_stats').execute({}, execA)
+  assert.ok(stats.shared !== undefined)
+})
+
+test('shared-off/битый shared → local-only, без падения', async (t) => {
+  const dbDir = mkdtempSync(join(tmpdir(), 'dsh-memory-shared-off-'))
+  const a = mkdtempSync(join(tmpdir(), 'dsh-memory-shared-a-'))
+  const ctx = { on: () => {}, effect: () => {}, provide: (name, service) => { if (name === 'memory') ctx.memory = service }, logger: { debug: () => {}, info: () => {}, warn: () => {} } }
+  plugin.apply(ctx, { db_path: dbDir, namespace: 'auto', shared: { enabled: true, namespace: 'shared', db_path: '/dev/null/no', kinds: ['fact', 'decision'] } })
+  t.after(() => { try { ctx.memory.storeFor(a).close() } catch {}; for (const dir of [dbDir, a]) rmSync(dir, { recursive: true, force: true }) })
+  writeMemory(ctx.memory.storeFor(a), { kind: 'fact', title: 'Local', text: 'локальный факт' })
+  assert.equal(ctx.memory.sharedStoreFor(a), null)
+  const found = await ctx.memory.search({ query: 'локальный факт', status: 'all' }, { workspace: a })
+  assert.ok(found.some((row) => row.title === 'Local' && row.scope === 'local'))
+})
+
+
+test('инъекция видит shared fact', async (t) => {
+  const { memory, a, b } = setup(t)
+  const shared = memory.sharedStoreFor(a)
+  const fact = writeMemory(shared, { kind: 'fact', title: 'Shared injection', text: 'общий факт для инъекции', sources: [{ ref: 'task/062' }] })
+  shared.updateEntry(fact.id, { status: 'verified' })
+  const block = await buildMemoryBlockAsync(memory.storeFor(b), 'общий факт для инъекции', { sharedStore: shared, sharedKinds: ['fact', 'decision'], sharedRequireVerified: true })
+  assert.match(block.block ?? '', /Shared injection/u)
+})
+
+
+test('CLI share --dry-run не меняет, --apply переносит только verified fact/decision', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-share-cli-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const source = openStore({ dbPath: dir, namespace: 'src' })
+  source.insertEntry({ kind: 'fact', title: 'Fact', text: 'verified fact', status: 'verified', sourcePath: 'docs/a.md' })
+  source.insertEntry({ kind: 'doc', title: 'Doc', text: 'doc', status: 'verified', sourcePath: 'docs/b.md' })
+  source.insertEntry({ kind: 'fact', title: 'Draft', text: 'draft', status: 'draft' })
+  source.close()
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '../bin/dsh-memory.js')
+  const dry = JSON.parse(execFileSync(process.execPath, [cli, 'share', '--from', 'src', '--db-path', dir, '--dry-run', '--json'], { encoding: 'utf8' }))
+  assert.equal(dry.candidates, 1)
+  assert.equal(existsSync(join(dir, 'shared.db')), false)
+  const applied = JSON.parse(execFileSync(process.execPath, [cli, 'share', '--from', 'src', '--db-path', dir, '--apply', '--json'], { encoding: 'utf8' }))
+  assert.equal(applied.copied, 1)
+  const shared = openStore({ dbPath: dir, namespace: 'shared', readOnly: true })
+  assert.equal(shared.countEntries(), 1)
+  assert.equal(shared.getEntry(1).kind, 'fact')
+  shared.close()
+})

@@ -1,0 +1,32 @@
+# Общая память: shared facts/decisions (спека 006)
+
+Локальный слой (`<db_path>/<workspace>.db`) хранит всё: docs, cards, answers,
+факты и решения. Общий слой (`<db_path>/shared.db`, namespace `shared`) —
+только `fact`/`decision`.
+
+## Конфиг
+
+```yaml
+shared:
+  enabled: false              # включить в профиле; на сервере уже общий слой
+  namespace: shared
+  db_path: ~/.dsh/memory      # тот же каталог, отдельный shared.db
+  kinds: [fact, decision]
+  require_verified: true
+  inject: true
+  promote_on_verify: true
+```
+
+## Поведение
+
+- `memory_search`/инъекция ищут в local + shared, мержат по score, дедуп по
+  hash, поле `scope: local|shared`; `k`/600-токенный бюджет общие.
+- `memory_write({scope:"shared"})` — только `fact`/`decision`, всегда draft,
+  secret-фильтр, дедуп по hash и union `entry_sources`.
+- `memory_verify` локального fact/decision зеркалит в shared как verified;
+  повтор идемпотентен.
+- Cards/answers/autowrite/TTL остаются локальными.
+- `shared.enabled=false` или битый `shared.db` → warn и local-only, ход не
+  падает.
+- `dsh-memory share --from <namespace> [--dry-run|--apply]` переносит только
+  verified facts/decisions; dry-run не создаёт `shared.db`.
