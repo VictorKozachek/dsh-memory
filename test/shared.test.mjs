@@ -174,3 +174,12 @@ test('promote добавляет источники в существующий 
   const paths = shared.listEntrySources(sharedEntry.id).map((item) => item.path).sort()
   assert.deepEqual(paths, ['docs/a.md', 'docs/b.md'])
 })
+
+test('promote не копирует секрет local→shared, local verify успешен', async (t) => {
+  const { memory, a, byName } = setup(t)
+  const execA = { agent: { session: { header: { cwd: a } } } }
+  const local = writeMemory(memory.storeFor(a), { kind: 'fact', title: 'Local secret', text: 'key AKIAIOSFODNN7EXAMPLE', sources: [{ ref: 'x' }], author: 'session-a' })
+  const result = await byName.get('memory_verify').execute({ id: local.id, verified_by: 'reviewer:1' }, execA)
+  assert.equal(result.status, 'verified')
+  assert.equal(memory.sharedStoreFor(a).findEntryByHash(memory.storeFor(a).getEntry(local.id).hash), null)
+})
