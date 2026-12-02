@@ -154,3 +154,11 @@ test('path traversal: absolute/.. варианты остаются внутри
     assert.equal(file.startsWith(dir + sep), true, `${namespace}: ${file}`)
   }
 })
+
+test('реальный sha256 в docs с контекстом пишется, без контекста — блок', (t) => {
+  const store = tempStore(t)
+  const digest = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  const { id } = writeMemory(store, { kind: 'doc', title: 'Артефакт', text: `sha256: ${digest}`, sources: [{ ref: 'artifact' }] })
+  assert.ok(id > 0)
+  assert.throws(() => writeMemory(store, { kind: 'doc', title: 'x', text: digest, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
+})
