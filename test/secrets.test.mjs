@@ -238,3 +238,17 @@ test('31/31 base64 блокируется; путь без ext и tar.gz про�
     assert.ok(written.id > 0, path)
   }
 })
+
+test('lowercase-first base64 блокируется; произвольные каталоги в sources.path проходят', (t) => {
+  const store = tempStore(t)
+  const long = 'QWxhZGRpbjpvcGVuIHNlc2FtZV9hbmRfbW9yZV9yYW5kb21fYmFzZTY0LXNlY3JldA'
+  const secret = `abcdefgh/${long}`
+  assert.equal(containsSecret(secret), true)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: secret, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
+  const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  for (const path of [`MyProject/${hex}`, `_artifacts/${hex}`, `123/${hex}`]) {
+    const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
+    assert.ok(written.id > 0, path)
+  }
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: hex }] }), /MEMORY_SECRET/u)
+})
