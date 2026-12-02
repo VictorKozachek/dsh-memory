@@ -25,6 +25,15 @@ node bin/dsh-memory.js doctor --db-path /tmp/dsh-053-aif --namespace aif-project
 VACUUM: **660 439 040 → 442 769 408 байт**; entries 34 154 → **34 153**,
 archive **15 716**.
 
+## Конфиг и CLI
+
+- `config.dedupe.threshold` применяется сервисом `memory.dedupe` (и всеми
+  вызовами, которые передают config); standalone CLI `dsh-memory dedupe` не
+  загружает профиль DSH и использует `--threshold` (default 0.9).
+- `config.retention.cards_days`/`draft_age_days` применяются autoindex-worker;
+  `doctor --maintain` в standalone CLI использует `--cards-days/--draft-days`
+  (defaults 21/7), потому что CLI не читает профиль плагина.
+
 ## Цель ≤15k
 
 **Не достигнута только dedupe:** после apply осталось **34 153** активных
