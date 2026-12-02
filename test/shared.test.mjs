@@ -146,3 +146,31 @@ test('shared config: kinds, require_verified:false, promote_on_verify:false, cla
   await byName.get('memory_verify').execute({ id: local.id, verified_by: 'reviewer:1' }, execA)
   assert.equal(ctx.memory.sharedStoreFor(a).findEntryByHash(ctx.memory.storeFor(a).getEntry(local.id).hash), null)
 })
+
+test('shared.require_verified:false пускает draft в инъекцию', async (t) => {
+  const dbDir = mkdtempSync(join(tmpdir(), 'dsh-memory-inj-'))
+  const a = mkdtempSync(join(tmpdir(), 'dsh-memory-inj-a-'))
+  const b = mkdtempSync(join(tmpdir(), 'dsh-memory-inj-b-'))
+  const ctx = { on: () => {}, effect: () => {}, provide: (name, service) => { if (name === 'memory') ctx.memory = service }, logger: { debug: () => {}, info: () => {}, warn: () => {} } }
+  plugin.apply(ctx, { db_path: dbDir, namespace: 'auto', shared: { enabled: true, namespace: 'shared', db_path: dbDir, require_verified: false } })
+  t.after(() => { for (const workspace of [a, b]) { try { ctx.memory.storeFor(workspace).close() } catch {} }; try { ctx.memory.sharedStoreFor(a)?.close() } catch {}; for (const dir of [dbDir, a, b]) rmSync(dir, { recursive: true, force: true }) })
+  const shared = ctx.memory.sharedStoreFor(a)
+  writeMemory(shared, { kind: 'fact', title: 'Draft shared', text: 'черновик общего факта' })
+  const block = await buildMemoryBlockAsync(ctx.memory.storeFor(b), 'черновик общего факта', { sharedStore: shared, sharedKinds: ['fact', 'decision'], sharedRequireVerified: false })
+  assert.match(block.block ?? '', /Draft shared/u)
+})
+
+test('promote добавляет источники в существующий shared hash', async (t) => {
+  const { memory, a, b, byName } = setup(t)
+  const execA = { agent: { session: { header: { cwd: a } } } }
+  const execB = { agent: { session: { header: { cwd: b } } } }
+  const localA = writeMemory(memory.storeFor(a), { kind: 'fact', title: 'Same fact', text: 'same fact', sources: [{ path: 'docs/a.md' }], author: 'session-a' })
+  const localBWrite = writeMemory(memory.storeFor(b), { kind: 'fact', title: 'Same fact', text: 'same fact', sources: [{ path: 'docs/b.md' }], author: 'session-b' })
+  await byName.get('memory_verify').execute({ id: localA.id, verified_by: 'reviewer:1' }, execA)
+  const localB = memory.storeFor(b).getEntry(localBWrite.id)
+  await byName.get('memory_verify').execute({ id: localB.id, verified_by: 'reviewer:1' }, execB)
+  const shared = memory.sharedStoreFor(a)
+  const sharedEntry = shared.findEntryByHash(memory.storeFor(a).getEntry(localA.id).hash)
+  const paths = shared.listEntrySources(sharedEntry.id).map((item) => item.path).sort()
+  assert.deepEqual(paths, ['docs/a.md', 'docs/b.md'])
+})
