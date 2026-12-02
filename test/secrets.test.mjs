@@ -208,3 +208,18 @@ test('base64 со слэшем в середине блокируется; не�
     assert.ok(written.id > 0)
   }
 })
+
+test('base64 с коротким первым сегментом блокируется; root/long-dir .md проходят', (t) => {
+  const store = tempStore(t)
+  const short = 'AbCdEf12'
+  const long = 'QWxhZGRpbjpvcGVuIHNlc2FtZV9hbmRfbW9yZV9yYW5kb21fYmFzZTY0LXNlY3JldA'
+  const secret = `${short}/${long}`
+  assert.equal(containsSecret(secret), true)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: secret, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: secret }] }), /MEMORY_SECRET/u)
+  const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  for (const path of [`${hex}.md`, `long-project-name-123/${hex}.md`]) {
+    const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
+    assert.ok(written.id > 0)
+  }
+})
