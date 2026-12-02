@@ -122,3 +122,35 @@ test('секрет в title и payload метрики не содержит зн
   assert.equal(serialized.includes(secret), false)
   assert.equal(serialized.includes('SuperSecret'), false)
 })
+
+test('random hex 64 символа блокируется high-entropy', () => {
+  const token = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  assert.equal(containsSecret(token), true)
+})
+
+test('fail-closed: полные примеры ключей в документации блокируются', (t) => {
+  const store = tempStore(t)
+  const examples = [
+    ['AKIAIOSFODNN7EXAMPLE', 'aws-access-key'],
+    ['glpat-abcdefghijklmnopqrst', 'gitlab-pat'],
+    ['github_pat_abcdefghijklmnopqrstuvwxyz0123456789', 'github-fine-pat'],
+    ['xoxb-1234567890-abcdef', 'slack-token'],
+    ['sk-abcdefghijklmnopqrstuvwxyz0123456789abcdefghijkl', 'openai-key'],
+  ]
+  for (const [secret, category] of examples) {
+    assert.throws(() => writeMemory(store, { kind: 'doc', title: 'Документация', text: `example: ${secret}`, sources: [{ path: 'docs/guide.md' }] }), (error) => {
+      assert.equal(error.code, 'MEMORY_SECRET')
+      assert.ok(error.categories.includes(category), `${category}: ${error.categories}`)
+      return true
+    })
+  }
+})
+
+test('path traversal: absolute/.. варианты остаются внутри db_path', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-path-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const namespace of ['../evil', '..', '/etc/passwd', 'a/../../b']) {
+    const file = databaseFile(dir, namespace)
+    assert.equal(file.startsWith(dir + sep), true, `${namespace}: ${file}`)
+  }
+})
