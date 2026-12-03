@@ -4,6 +4,8 @@
 
 **English version:** [README.en.md](README.en.md)
 
+**Версия:** 0.1.2 — см. [CHANGELOG.md](CHANGELOG.md).
+
 > **Статус: MVP, фаза 5 и локальный RAG готовы.** Память (SQLite FTS5 + лексика:
 > стеммер, trigram, синонимы), инструменты `memory.*` (доступны агенту через
 > `ctx.tools`) с TTL и метриками, инъекция top-k, мягкий каскад L1→L2→L3,

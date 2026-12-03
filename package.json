@@ -1,6 +1,6 @@
 {
   "name": "@vkozachek/dsh-memory",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Long-term project memory and token cascade for DeepSeek Harness: local RAG, verified write-back, cheap-submodel routing.",
   "type": "module",
   "main": "lib/index.js",
@@ -28,7 +28,8 @@
     "docs/router-design.md",
     "docs/roles-design.md",
     "docs/dispatcher-calibration.md",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "CHANGELOG.md"
   ],
   "bin": {
     "dsh-memory": "./bin/dsh-memory.js"
