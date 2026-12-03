@@ -38,6 +38,8 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 
 - настраивать ничего не нужно: память локальная (SQLite FTS5), сеть не используется, ключи не требуются;
 - `dsh-memory index` — индексация markdown-документации вручную (инкрементально, с отсечением секретов);
+- identity-дедуп `sha256(normalize text)+path+ref+class` и stale источника
+  (`source_changed`/`source_gone`), см. [`docs/memory-identity.md`](docs/memory-identity.md);
 - `.memory-policy.json` v1 — canonical/exclude/stale_after_days/quota/dedup;
   квота `quota.writes_per_day` (default 200) — новые записи за 24ч, см.
   [`docs/memory-quota.md`](docs/memory-quota.md);

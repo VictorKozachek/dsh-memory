@@ -478,7 +478,7 @@ test('500 неизменённых файлов при 50k entries: счёт ч�
   assert.ok(elapsed < 1_000, `500 файлов при 50k entries заняли ${elapsed.toFixed(0)} мс (ожидалось < 1000)`)
 })
 
-test('переиндексация не трогает записи memory.write с тем же source_path', (t) => {
+test('изменение source_path помечает verified memory.write stale(source_changed)', (t) => {
   const root = buildWorkspace(t)
   const store = openTempStore(t)
   indexWorkspace({ workspace: root, store, now: () => 1_000 })
@@ -503,7 +503,8 @@ test('переиндексация не трогает записи memory.write
   assert.equal(summary.indexed, 1)
   assert.ok(store.getEntry(fact.id), 'запись fact с тем же source_path исчезла при переиндексации')
   assert.equal(store.getEntry(fact.id).kind, 'fact')
-  assert.equal(store.getEntry(fact.id).status, 'verified')
+  assert.equal(store.getEntry(fact.id).status, 'stale')
+  assert.equal(store.getEntry(fact.id).stale_reason, 'source_changed')
 
   // А чанки индексатора по этому файлу заменены: старый stale, новый verified.
   const chunks = store.database
