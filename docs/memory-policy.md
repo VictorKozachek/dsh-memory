@@ -1,0 +1,35 @@
+# `.memory-policy.json` v1 (ТЗ §5.2)
+
+Загрузчик: `lib/policy.js`.
+
+## Файлы
+
+- `<DSH_HOME>/memory-policy.json` — базовая профильная (DSH_HOME или `~/.dsh`);
+- `<workspace>/.memory-policy.json` — ищется вверх от воркспейса;
+- массивы `canonical`/`exclude` объединяются, скаляры/объекты workspace
+  переопределяют базу; битый/невалидный файл → warning + дефолты.
+
+## Схема v1
+
+```json
+{
+  "version": 1,
+  "canonical": ["AGENTS.md", "BOARD.md", "docs/specs/**", ".kanban/tasks/*.md"],
+  "exclude": ["docs/**", ".git/**", "node_modules/**", "target/**", "**/.worktrees/**", "**/worktrees/**", "**/.build/**", "**/.review-*/**", "**/.cache/**"],
+  "stale_after_days": { "cards/*": 14, "facts/*": 0, "decisions/*": 0 },
+  "quota": { "writes_per_day": 200, "tokens_inject_budget": 600 },
+  "dedup": { "enabled": true, "normalize": true }
+}
+```
+
+## Поведение
+
+- `memory_write` с `sources.path` в `exclude`/debug (`_tmp*`, `*gate*`,
+  `worktrees/`, `.build/`, `.review-*`) → `MemoryPolicyError`
+  `source_not_canonical` с путём; canonical/backend проходят; метрика
+  `write_blocked reason=source_not_canonical`.
+- индексатор пропускает excluded, canonical включается даже под `docs/**`.
+- policy применяется только если файл реально найден (иначе прежние
+  include/exclude конфига, docs индексируются по умолчанию).
+- `stale_after_days`/`quota`/`dedup` возвращаются загрузчиком потребителям
+  (066/067/053).
