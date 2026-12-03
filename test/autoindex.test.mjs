@@ -506,3 +506,37 @@ test('latestSourceIndexedAt: null при пустых sources', (t) => {
   t.after(() => store.close())
   assert.equal(store.latestSourceIndexedAt(), null)
 })
+
+test('shared namespace: автоиндексация docs выключена, sources не смешиваются', (t) => {
+  const a = tempDir(t)
+  const b = tempDir(t)
+  const dbDir = tempDir(t)
+  mkdirSync(join(a, 'docs'), { recursive: true })
+  mkdirSync(join(b, 'docs'), { recursive: true })
+  writeFileSync(join(a, 'docs', 'a.md'), '# A\n\nA document')
+  writeFileSync(join(b, 'docs', 'b.md'), '# B\n\nB document')
+  const store = openStore({ dbPath: dbDir, namespace: 'shared' })
+  t.after(() => store.close())
+  const queue = []
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: (cb) => queue.push(cb), logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [] }, shared: { enabled: true, namespace: 'shared' } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace: a, config, env: {} }), false)
+  assert.equal(queue.length, 0)
+  indexWorkspace({ workspace: a, store, now: () => 1_000 })
+  assert.ok(store.listSources({ workspace: a }).length > 0)
+  assert.equal(store.listSources({ workspace: b }).length, 0)
+})
+
+test('probe B не видит sources воркспейса A', (t) => {
+  const a = tempDir(t)
+  const b = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(a, 'README.md'), '# A\n\nA')
+  writeFileSync(join(b, 'README.md'), '# B\n\nB')
+  const store = openStore({ dbPath: dbDir, namespace: 'shared' })
+  t.after(() => store.close())
+  indexWorkspace({ workspace: a, store, now: () => 1_000 })
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: () => {}, now: () => 10_000, logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace: b, config, env: {} }), true)
+})

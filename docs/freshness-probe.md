@@ -11,7 +11,10 @@
   (`countIndexedChunks(path) === 0`) и индексируется в пределах probe TTL.
 - Удаление файла обнаруживается пробой; source/stale обновляются на
   refresh-TTL (до `refresh_ttl_ms`).
+- `sources.workspace` (схема v8) привязывает источник к воркспейсу; проба и
+  deletion-loop видят только sources текущего workspace.
+- shared namespace **не автоиндексирует документы** (только facts/decisions),
+  поэтому относительные пути A/B не перезаписывают чанки друг друга.
 - Состояние пробы (`skipPaths`, `limitedPaths`, `lastProbeAt`) ключуется по
-  `(store, workspace)`, поэтому shared namespace не глушит разные воркспейсы с
-  одинаковыми относительными путями.
+  `(store, workspace)`.
 - `latestSourceIndexedAt()` при пустых `sources` возвращает `null` (не 0).
