@@ -40,9 +40,11 @@
 ```
 
 - `by_source` — **счётчик записей** по `source_path`, не токены; записи без
-  источника попадают в `(none)`.
+  источника попадают в `(none)`; archived/stale в `by_source` не входят
+  (только активные entries).
 - `by_namespace` — счётчик записей по namespace; `metrics --json` суммирует в
-  `totals.by_namespace`.
+  `totals.by_namespace` (одинаковые namespace складываются, не затираются);
+  `memory_stats.shared` содержит свой `by_namespace`.
 - Повторная запись/dedup/update не увеличивают `by_source`.
 - Токены по источникам — задача 069 (`by_source_tokens`), payload route/inject
   не меняется.
