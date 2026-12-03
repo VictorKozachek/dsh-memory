@@ -80,3 +80,22 @@ test('две store на одной БД видят общий счёт', (t) => 
   assert.equal(quotaStatus(store, { limit: 200, now: NOW }).writes_24h, 200)
   assert.throws(() => write(second, 201), /memory\/quota-exceeded/u)
 })
+
+test('quotaKey workspace: лимиты независимы, metrics и cleanup', (t) => {
+  const { store } = setup(t)
+  const opts = { now: () => NOW, quotaLimit: 2 }
+  write(store, 1, NOW, { ...opts, quotaKey: '/ws-a' })
+  write(store, 2, NOW, { ...opts, quotaKey: '/ws-a' })
+  write(store, 3, NOW, { ...opts, quotaKey: '/ws-b' })
+  assert.throws(() => write(store, 4, NOW, { ...opts, quotaKey: '/ws-a' }), (error) => {
+    assert.equal(error.code, QUOTA_CODE)
+    const metric = store.listMetrics({ event: 'write_quota_exceeded' }).at(-1)
+    assert.equal(metric.payload.remaining, 0)
+    assert.ok(Number.isFinite(metric.payload.reset_at))
+    assert.equal(metric.payload.key, '/ws-a')
+    return true
+  })
+  assert.equal(quotaStatus(store, { limit: 2, key: '/ws-b', now: NOW }).writes_24h, 1)
+  store.recordQuotaWrite('/ws-a', NOW - 25 * 60 * 60 * 1_000)
+  assert.equal(quotaStatus(store, { limit: 2, key: '/ws-a', now: NOW }).writes_24h, 2)
+})

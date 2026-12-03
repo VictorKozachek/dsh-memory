@@ -13,4 +13,7 @@
   `remaining=0`, `resetAt`; запись не создаётся, метрика
   `write_quota_exceeded`.
 - `memory_stats` отдаёт `writes_24h`, `quota_limit`, `quota_remaining`,
-  `quota_reset_at` (ms).
+  `quota_reset_at` (ms) для того же `quotaKey`.
+- При записи старые строки окна opportunistically удаляются, поэтому таблица
+  `write_quota` не растёт вечно; метрика `write_quota_exceeded` содержит
+  `remaining`/`reset_at`.
