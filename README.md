@@ -38,6 +38,9 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 
 - настраивать ничего не нужно: память локальная (SQLite FTS5), сеть не используется, ключи не требуются;
 - `dsh-memory index` — индексация markdown-документации вручную (инкрементально, с отсечением секретов);
+- `.memory-policy.json` v1 — canonical/exclude/stale_after_days/quota/dedup;
+  workspace-файл дополняет `<DSH_HOME>/memory-policy.json`, см.
+  [`docs/memory-policy.md`](docs/memory-policy.md);
 - автоиндексация: первый ход и refresh по TTL (`index.refresh_ttl_ms`, по
   умолчанию 10 минут) планируют индексацию markdown в worker-потоке (event loop
   хода не блокируется), прогресс — в лог; неизменённые файлы не
