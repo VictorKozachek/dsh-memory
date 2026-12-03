@@ -157,6 +157,7 @@ test('stats на пустой базе — нули, без NaN и исключ�
     p95_search_ms: null,
     top_misses: [],
     injected_tokens: 0,
+    by_source_tokens: {},
     saved_route_tokens: 0,
     saved_retrieval_tokens: 0,
     saved_basis: 'none',
@@ -343,7 +344,7 @@ test('stats contract: by_source counts, (none), dedup не удваивает', 
   assert.ok(first.injected_tokens !== undefined)
   assert.ok(first.by_status.verified >= 2)
   assert.deepEqual(Object.keys(first).sort(), [
-    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_status', 'class_counts', 'db_bytes',
+    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_source_tokens', 'by_status', 'class_counts', 'db_bytes',
     'dispatch', 'drafts_aged', 'entries', 'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft',
     'knowledge_entries', 'knowledge_verified', 'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms',
     'quota_limit', 'quota_remaining', 'quota_reset_at', 'saved_basis', 'saved_retrieval_tokens', 'saved_route_tokens',
