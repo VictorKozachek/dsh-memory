@@ -750,3 +750,14 @@ test('лимиты per-workspace: max_files/max_bytes ограничивают �
   assert.equal(narrowed.limitedSkipped, 2)
   assert.equal(full.searchEntries('текст D').length, 1, 'чанки сверх cap должны остаться')
 })
+
+test('CLI index --shared запрещает docs-индексацию shared/custom', (t) => {
+  const root = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(root, 'README.md'), '# R\n\nR')
+  const shared = spawnSync(process.execPath, [cliBin, 'index', '--workspace', root, '--db-path', dbDir, '--namespace', 'global', '--shared', '--json'], { encoding: 'utf8' })
+  assert.equal(shared.status, 1)
+  assert.match(shared.stderr, /shared namespace/u)
+  const local = spawnSync(process.execPath, [cliBin, 'index', '--workspace', root, '--db-path', dbDir, '--namespace', 'shared', '--json'], { encoding: 'utf8' })
+  assert.equal(local.status, 0)
+})

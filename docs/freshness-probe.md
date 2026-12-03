@@ -12,12 +12,12 @@
 - Удаление файла обнаруживается пробой; source/stale обновляются на
   refresh-TTL (до `refresh_ttl_ms`).
 - `sources` имеет composite key `(workspace,path)` (схема v9), источник
-  привязан к воркспейсу; проба и deletion-loop видят только sources текущего
-  workspace; legacy/memory_write source с пустым workspace удаляется вместе с
-  workspace-specific source.
+  привязан к воркспейсу; `getSource` предпочитает точный workspace, legacy
+  `workspace=''` — fallback; индексатор удаляет legacy-строку после upsert.
 - shared namespace **не индексирует документы** (только facts/decisions):
-  автоиндексация выключена, ручной `indexWorkspace` для shared namespace из
-  config бросает ошибку; имя shared не хардкодится.
+  автоиндексация выключена; shared-store открывается с `shared:true`
+  (`indexWorkspace`/worker/CLI `--shared` бросают ошибку), имя shared не
+  хардкодится.
   Поэтому относительные пути A/B не перезаписывают чанки друг друга, а
   removal-проход фильтруется по workspace.
 - Состояние пробы (`skipPaths`, `limitedPaths`, `lastProbeAt`) ключуется по
