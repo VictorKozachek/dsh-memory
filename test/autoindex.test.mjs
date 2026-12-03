@@ -522,9 +522,8 @@ test('shared namespace: автоиндексация docs выключена, so
   const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [] }, shared: { enabled: true, namespace: 'shared' } }
   assert.equal(scheduler.maybeSchedule({ store, workspace: a, config, env: {} }), false)
   assert.equal(queue.length, 0)
-  indexWorkspace({ workspace: a, store, now: () => 1_000 })
-  assert.ok(store.listSources({ workspace: a }).length > 0)
-  assert.equal(store.listSources({ workspace: b }).length, 0)
+  assert.throws(() => indexWorkspace({ workspace: a, store, now: () => 1_000 }), /shared namespace/u)
+  assert.equal(store.listSources({ workspace: a }).length, 0)
 })
 
 test('probe B не видит sources воркспейса A', (t) => {
@@ -533,7 +532,7 @@ test('probe B не видит sources воркспейса A', (t) => {
   const dbDir = tempDir(t)
   writeFileSync(join(a, 'README.md'), '# A\n\nA')
   writeFileSync(join(b, 'README.md'), '# B\n\nB')
-  const store = openStore({ dbPath: dbDir, namespace: 'shared' })
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
   t.after(() => store.close())
   indexWorkspace({ workspace: a, store, now: () => 1_000 })
   const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: () => {}, now: () => 10_000, logger: () => {} })

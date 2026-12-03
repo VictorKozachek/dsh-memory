@@ -13,8 +13,10 @@
   refresh-TTL (до `refresh_ttl_ms`).
 - `sources.workspace` (схема v8) привязывает источник к воркспейсу; проба и
   deletion-loop видят только sources текущего workspace.
-- shared namespace **не автоиндексирует документы** (только facts/decisions),
-  поэтому относительные пути A/B не перезаписывают чанки друг друга.
+- shared namespace **не индексирует документы** (только facts/decisions):
+  автоиндексация выключена, ручной `indexWorkspace` для shared бросает ошибку.
+  Поэтому относительные пути A/B не перезаписывают чанки друг друга, а
+  removal-проход фильтруется по workspace.
 - Состояние пробы (`skipPaths`, `limitedPaths`, `lastProbeAt`) ключуется по
   `(store, workspace)`.
 - `latestSourceIndexedAt()` при пустых `sources` возвращает `null` (не 0).
