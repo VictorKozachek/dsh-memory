@@ -1,0 +1,17 @@
+# Проба свежести: throttle и edge-cases (задача 061)
+
+- `index.refresh_ttl_ms` — верхняя граница полного refresh.
+- `index.probe_ttl_ms` (default 5с) — throttle дешёвой path/mtime-пробы:
+  новый/изменённый файл детектируется на ближайшем ходе после истечения probe
+  TTL, а не на каждом ходе.
+- Negative cache: secrets/ошибки/пути, реально отсечённые `max_files`/
+  `max_bytes`, не вызывают refresh каждый ход. Новый путь, которого нет в
+  `limitedPaths`, проба считает новым и планирует refresh.
+- `sources`-запись от `memory_write` без чанков считается новым файлом
+  (`countIndexedChunks(path) === 0`) и индексируется в пределах probe TTL.
+- Удаление файла обнаруживается пробой; source/stale обновляются на
+  refresh-TTL (до `refresh_ttl_ms`).
+- Состояние пробы (`skipPaths`, `limitedPaths`, `lastProbeAt`) ключуется по
+  `(store, workspace)`, поэтому shared namespace не глушит разные воркспейсы с
+  одинаковыми относительными путями.
+- `latestSourceIndexedAt()` при пустых `sources` возвращает `null` (не 0).
