@@ -47,6 +47,7 @@ test('source_changed: verified → stale(source_changed), draft обновляе
   const stale = store.getEntry(verified.id)
   assert.equal(stale.status, 'stale')
   assert.equal(stale.stale_reason, 'source_changed')
+  assert.ok(store.listEntriesBySource('docs/a.md').some((entry) => entry.title === 'Fact [reverify]' && entry.status === 'draft'))
   assert.equal(searchMemory(store, { query: 'fact old' }).length, 0)
 
   const draft = writeMemory(store, { kind: 'fact', title: 'Draft', text: 'draft old', sources: [{ path: 'docs/a.md' }] }, { now: () => NOW + 2_000 })
@@ -106,4 +107,19 @@ test('source_changed draft touched+metric, source_gone indexer stale_reason', (t
   const stale = store.database.prepare("SELECT stale_reason, status FROM entries WHERE source_path = 'a.md' AND author = 'indexer' LIMIT 1").get()
   assert.equal(stale.status, 'stale')
   assert.equal(stale.stale_reason, 'source_gone')
+})
+
+test('unique identity race: forced miss обновляет существующую, без throw', (t) => {
+  const dir = temp(t)
+  const a = openStore({ dbPath: dir, namespace: 'demo', now: () => NOW })
+  const b = openStore({ dbPath: dir, namespace: 'demo', now: () => NOW })
+  t.after(() => { a.close(); b.close() })
+  const first = writeMemory(a, { kind: 'fact', title: 'Race', text: 'race', sources: [{ ref: 'r1' }] }, { now: () => NOW })
+  // Эмулируем гонку: вторая сессия не увидела identity до вставки.
+  b.findEntryByIdentity = () => null
+  const second = writeMemory(b, { kind: 'fact', title: 'Race', text: 'race', sources: [{ ref: 'r2' }] }, { now: () => NOW + 1 })
+  assert.equal(second.id, first.id)
+  assert.equal(a.getEntry(first.id).version, 2)
+  assert.equal(a.getEntry(first.id).deduped, undefined)
+  assert.ok(a.listEntrySources(first.id).some((item) => item.ref === 'r2'))
 })
