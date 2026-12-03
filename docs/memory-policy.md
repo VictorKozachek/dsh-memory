@@ -6,8 +6,11 @@
 
 - `<DSH_HOME>/memory-policy.json` — базовая профильная (DSH_HOME или `~/.dsh`);
 - `<workspace>/.memory-policy.json` — ищется вверх от воркспейса;
-- массивы `canonical`/`exclude` объединяются, скаляры/объекты workspace
-  переопределяют базу; битый/невалидный файл → warning + дефолты.
+- массивы `canonical`/`exclude` объединяются; workspace-файл переопределяет
+  только указанные им скаляры/поля (отсутствующие base-значения сохраняются);
+  битый/невалидный файл → warning + дефолты.
+- Валидируются и вложенные типы: `quota.*` целые ≥0, `stale_after_days.*`
+  целые ≥0, `dedup.*` boolean; неверные поля warning и fallback.
 
 ## Схема v1
 
@@ -24,8 +27,10 @@
 
 ## Поведение
 
-- `memory_write` с `sources.path` в `exclude`/debug (`_tmp*`, `*gate*`,
-  `worktrees/`, `.build/`, `.review-*`) → `MemoryPolicyError`
+- проверяются **все** `sources[].path`; absolute путь приводится к
+  workspace-relative. `memory_write` с путём в `exclude`/debug (`_tmp*`,
+  `*gate*`, `worktrees/`, `.worktrees/`, `.build/`, `.cache/`, `.review-*`) →
+  `MemoryPolicyError`
   `source_not_canonical` с путём; canonical/backend проходят; метрика
   `write_blocked reason=source_not_canonical`.
 - индексатор пропускает excluded, canonical включается даже под `docs/**`.

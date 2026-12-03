@@ -82,3 +82,44 @@ test('indexer применяет exclude/canonical', (t) => {
   assert.ok(paths.includes('docs/specs/a.md'))
   assert.equal(paths.includes('docs/guide.md'), false)
 })
+
+test('workspace merge сохраняет base quota/stale без default-сброса', (t) => {
+  const home = temp(t)
+  const workspace = temp(t)
+  writeFileSync(join(home, 'memory-policy.json'), JSON.stringify({ version: 1, quota: { writes_per_day: 10 }, stale_after_days: { 'cards/*': 30 } }))
+  writeFileSync(join(workspace, '.memory-policy.json'), JSON.stringify({ version: 1, canonical: ['WORK.md'] }))
+  const loaded = loadPolicy(workspace, { dshHome: home })
+  assert.equal(loaded.policy.quota.writes_per_day, 10)
+  assert.equal(loaded.policy.stale_after_days['cards/*'], 30)
+})
+
+test('schema validation: неверные типы warn и не ломают base', (t) => {
+  const home = temp(t)
+  const workspace = temp(t)
+  writeFileSync(join(workspace, '.memory-policy.json'), JSON.stringify({ version: 1, quota: { writes_per_day: 'x' }, stale_after_days: { 'cards/*': 'x' }, dedup: { enabled: 'yes' } }))
+  const warnings = []
+  const loaded = loadPolicy(workspace, { dshHome: home, warn: (message) => warnings.push(message) })
+  assert.ok(warnings.some((message) => message.includes('quota.writes_per_day')))
+  assert.ok(warnings.some((message) => message.includes('stale_after_days')))
+  assert.ok(warnings.some((message) => message.includes('dedup.enabled')))
+  assert.equal(loaded.policy.quota.writes_per_day, 200)
+})
+
+test('root .cache/.worktrees/worktrees и absolute path фильтруются', (t) => {
+  const workspace = temp(t)
+  writeFileSync(join(workspace, 'AGENTS.md'), '# A')
+  writeFileSync(join(workspace, '.memory-policy.json'), JSON.stringify({ version: 1 }))
+  const policy = loadPolicy(workspace, { dshHome: temp(t) }).policy
+  for (const path of ['.cache/x', '.worktrees/x', 'worktrees/x', '_tmp-k8s8/x']) {
+    assert.ok(sourceNotCanonical(policy, path) !== null, path)
+  }
+  assert.equal(sourceNotCanonical(policy, join(workspace, 'docs', 'guide.md'), { workspace }), 'excluded')
+  assert.equal(sourceNotCanonical(policy, join(workspace, 'backend', 'x.md'), { workspace }), null)
+})
+
+test('все sources.path проверяются: canonical + excluded отклоняется', (t) => {
+  const store = openStore({ dbPath: temp(t), namespace: 'demo' })
+  t.after(() => store.close())
+  const policy = loadPolicy(temp(t), { dshHome: temp(t) }).policy
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: 'AGENTS.md' }, { path: '_tmp-k8s8/x' }] }, { policy }), (error) => error.code === 'source_not_canonical')
+})
