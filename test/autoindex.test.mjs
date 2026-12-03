@@ -86,7 +86,7 @@ test('ошибка индексации не бросает; следующий 
   assert.equal(attempt, 2)
 })
 
-test('дефолтные исключения: bench/test/worktrees/benchmark-отчёты не индексируются', (t) => {
+test('дефолтные исключения: worktrees/node_modules не индексируются, docs/bench/test — да', (t) => {
   const root = tempDir(t)
   mkdirSync(join(root, 'docs'), { recursive: true })
   mkdirSync(join(root, 'bench'), { recursive: true })
@@ -101,7 +101,7 @@ test('дефолтные исключения: bench/test/worktrees/benchmark-о
   writeFileSync(join(root, 'worktrees', 'w.md'), '# W\n\nветка')
   writeFileSync(join(root, 'node_modules', 'n.md'), '# N\n\nмодуль')
   const files = walkMarkdown(root)
-  assert.deepEqual(files, ['README.md', 'docs/good.md'])
+  assert.deepEqual(files, ['README.md', 'bench/q.md', 'docs/benchmark-real.md', 'docs/good.md', 'test/t.md'])
 })
 
 test('hook: первый ход планирует индексацию, второй — инкрементально, e2e search находит README/AGENTS', (t) => {
