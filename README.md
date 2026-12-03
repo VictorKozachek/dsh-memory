@@ -43,8 +43,10 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
   хода не блокируется), прогресс — в лог; неизменённые файлы не
   переиндексируются (sha256+mtime), новые/изменённые находятся дешёвой
   path/mtime-пробой уже на ближайшем ходе (TTL — верхняя граница для полного
-  refresh); отключается `DSH_MEMORY_AUTOINDEX=off` или
-  `index.autoindex: false`;
+  refresh); path/mtime-проба троттлится `index.probe_ttl_ms` (5с), а
+  skip-пути (secrets/ошибки/над cap) кэшируются как negative cache; удаление
+  файла обнаруживается пробой, но source/stale обновляются на refresh-TTL;
+  отключается `DSH_MEMORY_AUTOINDEX=off` или `index.autoindex: false`;
 - планируется позже (вне фазы 0): `dsh-memory doctor` (путь БД, namespace,
   файлы/чанки, отсеянные секреты) и `dsh-memory index --dry-run`;
 - векторы в основной пакет не входят: отдельный

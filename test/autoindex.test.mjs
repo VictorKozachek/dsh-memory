@@ -445,3 +445,121 @@ test('mtime-проба: throttle не чаще probe_ttl_ms и negative cache с
   clock += 1_100
   assert.equal(limitedScheduler.maybeSchedule({ store: limitedStore, workspace: limitedDir, config: limitedConfig, env: {} }), false, 'cap-пропуски не должны вызывать refresh каждый ход')
 })
+
+test('over-cap: новый файл вне limitedPaths детектируется пробой', (t) => {
+  const workspace = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(workspace, 'A.md'), '# A\n\nстарый A')
+  writeFileSync(join(workspace, 'B.md'), '# B\n\nстарый B')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  let clock = 10_000
+  const queue = []
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: (cb) => queue.push(cb), now: () => clock, logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], max_files: 1, refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true)
+  queue.shift()()
+  writeFileSync(join(workspace, 'C.md'), '# C\n\nновый C')
+  clock += 2_000
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'новый C не должен глушиться limited')
+})
+
+test('shared namespace: state по workspace не глушит другой воркспейс', (t) => {
+  const a = tempDir(t)
+  const b = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(a, 'README.md'), '# A\n\nA')
+  writeFileSync(join(b, 'README.md'), '# B\n\nB')
+  const store = openStore({ dbPath: dbDir, namespace: 'shared' })
+  t.after(() => store.close())
+  let clock = 10_000
+  const queue = []
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: (cb) => queue.push(cb), now: () => clock, logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace: a, config, env: {} }), true)
+  queue.shift()()
+  clock += 2_000
+  writeFileSync(join(b, 'README.md'), '# B\n\nB changed')
+  assert.equal(scheduler.maybeSchedule({ store, workspace: b, config, env: {} }), true)
+})
+
+test('source-via-memory_write без чанков и удаление детектируются', (t) => {
+  const workspace = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(workspace, 'README.md'), '# README\n\nтекст')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  store.upsertSource({ path: 'README.md', sha256: 'a'.repeat(64), mtime: 1, indexedAt: 5_000 })
+  let clock = 10_000
+  const queue = []
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: (cb) => queue.push(cb), now: () => clock, logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'source без чанков')
+  queue.shift()()
+  clock += 2_000
+  rmSync(join(workspace, 'README.md'))
+  assert.equal(scheduler.maybeSchedule({ store, workspace, config, env: {} }), true, 'удаление до TTL')
+})
+
+test('latestSourceIndexedAt: null при пустых sources', (t) => {
+  const store = openStore({ dbPath: tempDir(t), namespace: 'demo' })
+  t.after(() => store.close())
+  assert.equal(store.latestSourceIndexedAt(), null)
+})
+
+test('shared namespace: автоиндексация docs выключена, sources не смешиваются', (t) => {
+  const a = tempDir(t)
+  const b = tempDir(t)
+  const dbDir = tempDir(t)
+  mkdirSync(join(a, 'docs'), { recursive: true })
+  mkdirSync(join(b, 'docs'), { recursive: true })
+  writeFileSync(join(a, 'docs', 'a.md'), '# A\n\nA document')
+  writeFileSync(join(b, 'docs', 'b.md'), '# B\n\nB document')
+  const store = openStore({ dbPath: dbDir, namespace: 'shared' })
+  t.after(() => store.close())
+  const queue = []
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: (cb) => queue.push(cb), logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [] }, shared: { enabled: true, namespace: 'shared' } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace: a, config, env: {} }), false)
+  assert.equal(queue.length, 0)
+  assert.throws(() => indexWorkspace({ workspace: a, store, now: () => 1_000, sharedNamespace: 'shared' }), /shared namespace/u)
+  assert.equal(store.listSources({ workspace: a }).length, 0)
+})
+
+test('probe B не видит sources воркспейса A', (t) => {
+  const a = tempDir(t)
+  const b = tempDir(t)
+  const dbDir = tempDir(t)
+  writeFileSync(join(a, 'README.md'), '# A\n\nA')
+  writeFileSync(join(b, 'README.md'), '# B\n\nB')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  indexWorkspace({ workspace: a, store, now: () => 1_000 })
+  const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: () => {}, now: () => 10_000, logger: () => {} })
+  const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
+  assert.equal(scheduler.maybeSchedule({ store, workspace: b, config, env: {} }), true)
+})
+
+
+test('custom shared namespace и локальный namespace shared не хардкодятся', (t) => {
+  const ws = tempDir(t)
+  writeFileSync(join(ws, 'README.md'), '# R\n\nR')
+  const custom = openStore({ dbPath: tempDir(t), namespace: 'global' })
+  t.after(() => custom.close())
+  assert.throws(() => indexWorkspace({ workspace: ws, store: custom, sharedNamespace: 'global' }), /shared namespace/u)
+  const local = openStore({ dbPath: tempDir(t), namespace: 'shared' })
+  t.after(() => local.close())
+  assert.ok(indexWorkspace({ workspace: ws, store: local, sharedNamespace: 'global' }).files >= 1)
+})
+
+test('legacy source workspace="" удаляется вместе с workspace source', (t) => {
+  const store = openStore({ dbPath: tempDir(t), namespace: 'demo' })
+  t.after(() => store.close())
+  store.upsertSource({ path: 'docs/a.md', sha256: 'a'.repeat(64), mtime: 1, indexedAt: 1, workspace: '' })
+  store.upsertSource({ path: 'docs/a.md', sha256: 'b'.repeat(64), mtime: 2, indexedAt: 2, workspace: '/ws' })
+  assert.equal(store.deleteSource('docs/a.md', { workspace: '/ws' }), true)
+  assert.equal(store.listSources({ workspace: '/ws' }).length, 1, 'legacy виден как fallback')
+  assert.equal(store.listSources().length, 1, 'legacy workspace="" остаётся до cleanup')
+  assert.equal(store.deleteSource('docs/a.md', { workspace: '' }), true)
+  assert.equal(store.listSources().length, 0)
+})
