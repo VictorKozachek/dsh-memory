@@ -30,9 +30,9 @@
 
 - `text`/`title`: строгий режим; random hex/base64 32+ с цифрами блокируется;
   placeholders/prose проходят.
-- `sources.path`: всегда путь, generic high-entropy не применяется (known
-  ключи по regex всё ещё ловятся).
-- `sources.ref`: строгий режим, кроме URL и явного `sha`/`commit` контекста.
+- `sources.path` и `sources.ref`: строгий high-entropy; исключения — явный
+  `sha`/`commit` контекст и расширение файла после токена (`.md`, `.tar.gz` и
+  т.п.). URL с token-сегментом блокируется; URL/путь без секрета проходит.
 - Полные примеры ключей в документации — fail-closed; criterion 2 сужен до
   placeholder/prose.
 

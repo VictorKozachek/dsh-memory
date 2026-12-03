@@ -233,7 +233,7 @@ test('31/31 base64 блокируется; путь без ext и tar.gz про�
   assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: secret, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
   assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ ref: secret }] }), /MEMORY_SECRET/u)
   const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
-  for (const path of [`long-project-name-123/${hex}`, `${hex}.tar.gz`, `storage/${hex}`]) {
+  for (const path of [`long-project-name-123/${hex}.md`, `${hex}.tar.gz`, `storage/${hex}.md`]) {
     const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
     assert.ok(written.id > 0, path)
   }
@@ -246,20 +246,19 @@ test('lowercase-first base64 блокируется; произвольные к
   assert.equal(containsSecret(secret), true)
   assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: secret, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
   const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
-  for (const path of [`MyProject/${hex}`, `_artifacts/${hex}`, `123/${hex}`]) {
+  for (const path of [`MyProject/${hex}.md`, `_artifacts/${hex}.md`, `123/${hex}.md`]) {
     const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
     assert.ok(written.id > 0, path)
   }
-  const rootPath = writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: hex }] })
-  assert.ok(rootPath.id > 0)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: hex }] }), /MEMORY_SECRET/u)
 })
 
 test('policy 2026-12-03: path без generic high-entropy, ref strict, placeholders', (t) => {
   const store = tempStore(t)
   const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
-  assert.ok(writeMemory(store, { kind: 'fact', title: 'p', text: 'ok', sources: [{ path: `docs/${hex}` }] }).id > 0)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'p', text: 'ok', sources: [{ path: `docs/${hex}` }] }), /MEMORY_SECRET/u)
   assert.throws(() => writeMemory(store, { kind: 'fact', title: 'r', text: 'ok', sources: [{ ref: `docs/${hex}` }] }), /MEMORY_SECRET/u)
-  assert.ok(writeMemory(store, { kind: 'fact', title: 'u', text: 'ok', sources: [{ ref: `https://example.com/${hex}` }] }).id > 0)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'u', text: 'ok', sources: [{ ref: `https://example.com/${hex}` }] }), /MEMORY_SECRET/u)
   assert.ok(writeMemory(store, { kind: 'fact', title: 's', text: 'ok', sources: [{ ref: `commit: ${hex}` }] }).id > 0)
   assert.throws(() => writeMemory(store, { kind: 'fact', title: 't', text: hex, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
 })
