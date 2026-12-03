@@ -27,8 +27,9 @@
 
 ## Поведение
 
-- проверяются **все** `sources[].path`; absolute путь приводится к
-  workspace-relative. `memory_write` с путём в `exclude`/debug (`_tmp*`,
+- проверяются **все** `sources[].path`; relative traversal нормализуется от
+  workspace (`docs/../target` → target), absolute (Unix и Windows `C:\`) путь
+  приводится к workspace-relative; выход за workspace → отказ. `memory_write` с путём в `exclude`/debug (`_tmp*`,
   `*gate*`, `worktrees/`, `.worktrees/`, `.build/`, `.cache/`, `.review-*`) →
   `MemoryPolicyError`
   `source_not_canonical` с путём; canonical/backend проходят; метрика

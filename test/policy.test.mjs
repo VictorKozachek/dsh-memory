@@ -123,3 +123,15 @@ test('все sources.path проверяются: canonical + excluded откл�
   const policy = loadPolicy(temp(t), { dshHome: temp(t) }).policy
   assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: 'AGENTS.md' }, { path: '_tmp-k8s8/x' }] }, { policy }), (error) => error.code === 'source_not_canonical')
 })
+
+test('path traversal и Windows absolute нормализуются', (t) => {
+  const workspace = temp(t)
+  const policy = loadPolicy(workspace, { dshHome: temp(t) }).policy
+  assert.equal(sourceNotCanonical(policy, 'docs/../docs/guide.md', { workspace }), 'excluded')
+  assert.equal(sourceNotCanonical(policy, 'docs/../_tmp-k8s8/x', { workspace }), 'debug')
+  assert.equal(sourceNotCanonical(policy, 'docs/../backend/x.md', { workspace }), null)
+  assert.equal(sourceNotCanonical(policy, 'target/../target/x', { workspace }), 'excluded')
+  assert.equal(sourceNotCanonical(policy, `${workspace}/docs/guide.md`, { workspace }), 'excluded')
+  const winWorkspace = 'C:\\work\\memory'
+  assert.equal(sourceNotCanonical(policy, 'C:\\work\\memory\\docs\\guide.md', { workspace: winWorkspace }), 'excluded')
+})
