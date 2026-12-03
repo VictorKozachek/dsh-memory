@@ -43,8 +43,9 @@
 
 - `by_source_tokens` — токены инъекции по источникам (`source_path`, иначе
   `source_ref`, иначе kind, `(none)`); сумма ≤ `injected_tokens`, остаток —
-  общий блок. В route/inject payload только id/hash/пути/kind и токены, без
-  текста/секретов.
+  общий блок. В route/search/inject payload только id/hash/пути/kind и токены,
+  без текста/секретов; `memory_stats.shared.by_source_tokens` не входит в
+  контракт shared (top-level только).
 - `by_source` — **счётчик записей** по `source_path`, не токены; записи без
   источника попадают в `(none)`; archived/stale в `by_source` не входят
   (только активные entries). Cascade с ref-only уходит в `(none)` — это

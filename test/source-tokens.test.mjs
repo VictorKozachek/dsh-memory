@@ -3,12 +3,14 @@
  */
 
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import { buildMemoryBlock } from '../lib/inject.js'
+import { registerMemoryInjection } from '../lib/hook.js'
 import { memoryStats, recordRouteMetric } from '../lib/metrics.js'
 import { openStore } from '../lib/store.js'
 import { verifyMemory } from '../lib/verify.js'
@@ -32,6 +34,10 @@ test('attribution 2 источников: сумма ≤ injected, by_source_tok
   const serialized = JSON.stringify(block.sources)
   assert.equal(serialized.includes('alpha project memory'), false, 'текст не должен попадать в payload')
   assert.equal(serialized.includes('Beta memory'), false)
+  const search = store.listMetrics({ event: 'search' }).at(-1)
+  assert.ok(Array.isArray(search.payload.sources))
+  assert.equal(JSON.stringify(search.payload.sources).includes('alpha project memory'), false)
+  assert.equal(JSON.stringify(search.payload.sources).includes('sk-'), false)
 
   const payload = recordRouteMetric(store, { layer: 'L1', reason: 'memory injection', tokensSavedEstimate: 0, injectedTokens: block.tokens, sources: block.sources })
   assert.ok(Array.isArray(payload.sources))
@@ -54,4 +60,36 @@ test('(none) источник и отсутствие секретов в route 
   assert.equal(JSON.stringify(payload).includes('no source text'), false)
   const stats = memoryStats(store)
   assert.ok(stats.by_source_tokens['(none)'] > 0)
+})
+
+
+test('CLI metrics totals.by_source_tokens', (t) => {
+  const dbDir = temp(t)
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  store.recordMetric('route', { layer: 'L1', reason: 'memory injection', tokens_saved_estimate: 0, injected_tokens: 10, sources: [{ source: 'docs/a.md', tokens: 7 }, { source: '(none)', tokens: 3 }] })
+  store.close()
+  const stdout = execFileSync(process.execPath, [join(process.cwd(), 'bin/dsh-memory.js'), 'metrics', '--db-path', dbDir, '--json'], { encoding: 'utf8' })
+  const payload = JSON.parse(stdout)
+  assert.deepEqual(payload.totals.by_source_tokens, { 'docs/a.md': 7, '(none)': 3 })
+})
+
+
+test('hook L1 → route payload sources → memoryStats', async (t) => {
+  const dbDir = temp(t)
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  store.insertEntry({ kind: 'fact', title: 'Память проекта', text: 'память проекта — долговременное хранилище', status: 'verified', confidence: 1, sourcePath: 'docs/a.md' })
+  store.close()
+  const listeners = []
+  const ctx = { on: (event, handler) => { listeners.push({ event, handler }); return () => {} }, effect: () => () => {}, get: () => undefined }
+  const dispose = registerMemoryInjection(ctx, { config: { db_path: dbDir, namespace: 'demo', inject: { enabled: true, top_k: 3, token_budget: 600 }, search: { snippet_chars: 300 } }, env: {}, log: () => {} })
+  t.after(() => dispose?.close?.())
+  const payload = { agent: { session: { header: { cwd: dbDir }, events: [] } }, messages: [{ role: 'user', content: [{ type: 'text', text: 'память проекта' }], source: { kind: 'user' } }], turn: 1, step: 1, signal: { aborted: false } }
+  const preStep = listeners.find((item) => item.event === 'agent/pre-step')
+  await preStep.handler(payload, async () => ({ kind: 'enter', messages: [] }))
+  const opened = openStore({ dbPath: dbDir, namespace: 'demo' })
+  const routes = opened.listMetrics({ event: 'route' })
+  assert.ok(routes.some((route) => route.payload.layer === 'L1' && Array.isArray(route.payload.sources) && route.payload.sources[0].source_path === 'docs/a.md'))
+  const stats = memoryStats(opened)
+  opened.close()
+  assert.ok(Object.keys(stats.by_source_tokens).includes('docs/a.md'))
 })
