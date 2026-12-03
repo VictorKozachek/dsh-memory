@@ -3,7 +3,8 @@
 - Считаются только **новые** записи `memory_write` (draft/verified, ручные и
   автозаписи).
 - `memory_verify`, update/merge/dedup существующей записи, search/injection не
-  расходуют квоту.
+  расходуют квоту; mirror local→shared при verify использует `skipQuota` и
+  идемпотентен.
 - Окно — скользящие 24 часа; счётчик хранится в `write_quota` (схема v10) и
   переживает restart.
 - Лимит — `policy.quota.writes_per_day` (default 200).
