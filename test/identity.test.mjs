@@ -116,10 +116,32 @@ test('unique identity race: forced miss обновляет существующ�
   t.after(() => { a.close(); b.close() })
   const first = writeMemory(a, { kind: 'fact', title: 'Race', text: 'race', sources: [{ ref: 'r1' }] }, { now: () => NOW })
   // Эмулируем гонку: вторая сессия не увидела identity до вставки.
-  b.findEntryByIdentity = () => null
-  const second = writeMemory(b, { kind: 'fact', title: 'Race', text: 'race', sources: [{ ref: 'r2' }] }, { now: () => NOW + 1 })
+  const originalFind = b.findEntryByIdentity.bind(b)
+  let identityCalls = 0
+  b.findEntryByIdentity = (...args) => (identityCalls++ === 0 ? null : originalFind(...args))
+  b.findEntryByHash = () => null
+  const second = writeMemory(b, { kind: 'fact', title: 'Race', text: 'race', sources: [{ ref: 'r1' }, { ref: 'r2' }] }, { now: () => NOW + 1 })
   assert.equal(second.id, first.id)
   assert.equal(a.getEntry(first.id).version, 2)
   assert.equal(a.getEntry(first.id).deduped, undefined)
   assert.ok(a.listEntrySources(first.id).some((item) => item.ref === 'r2'))
+})
+
+test('reverify draft не дублируется при повторном source_changed и не в search', (t) => {
+  const workspace = temp(t)
+  const dbDir = temp(t)
+  writeFileSync(join(workspace, 'a.md'), '# A\n\nold')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo', now: () => NOW })
+  t.after(() => store.close())
+  indexWorkspace({ workspace, store, now: () => NOW })
+  const fact = writeMemory(store, { kind: 'fact', title: 'F', text: 'fact', sources: [{ path: 'a.md' }] }, { now: () => NOW })
+  verifyMemory(store, { id: fact.id, verified_by: 'reviewer:1' })
+  writeFileSync(join(workspace, 'a.md'), '# A\n\nnew1')
+  indexWorkspace({ workspace, store, now: () => NOW + 1_000 })
+  writeFileSync(join(workspace, 'a.md'), '# A\n\nnew2')
+  indexWorkspace({ workspace, store, now: () => NOW + 2_000 })
+  const reverify = store.listEntriesBySource('a.md').filter((entry) => entry.title === 'F [reverify]')
+  assert.equal(reverify.length, 1)
+  assert.equal(searchMemory(store, { query: 'F [reverify]' }).length, 0)
+  assert.ok(store.listMetrics({ event: 'source_changed' }).some((row) => row.payload.reverify >= 1))
 })
