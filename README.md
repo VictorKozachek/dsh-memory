@@ -38,6 +38,8 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 
 - настраивать ничего не нужно: память локальная (SQLite FTS5), сеть не используется, ключи не требуются;
 - `dsh-memory index` — индексация markdown-документации вручную (инкрементально, с отсечением секретов);
+- контракт `memory_stats` (`by_source` — count, `by_namespace`), см.
+  [`docs/memory-stats-contract.md`](docs/memory-stats-contract.md);
 - identity-дедуп `sha256(normalize text)+path+ref+class` и stale источника
   (`source_changed`/`source_gone`), см. [`docs/memory-identity.md`](docs/memory-identity.md);
 - docs индексируются по умолчанию; `docs/**` исключается только политикой

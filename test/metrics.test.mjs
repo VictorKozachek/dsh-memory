@@ -135,6 +135,8 @@ test('stats на пустой базе — нули, без NaN и исключ�
     archived: 0,
     by_status: { draft: 0, verified: 0, stale: 0 },
     by_author: {},
+    by_namespace: { demo: 0 },
+    by_source: {},
     class_counts: {},
     indexer_chunks: 0,
     knowledge_entries: 0,
@@ -318,4 +320,33 @@ test('stats разделяет indexer_chunks и knowledge_verified, drafts_aged
   assert.equal(stats.knowledge_draft, 1)
   assert.equal(stats.drafts_aged, 1)
   assert.equal(stats.by_status.verified, 2)
+})
+
+test('stats contract: by_source counts, (none), dedup не удваивает', (t) => {
+  const store = tempStore(t)
+  store.insertEntry({ kind: 'doc', title: 'chunk1', text: 'a', status: 'verified', author: 'indexer', sourcePath: 'docs/a.md' })
+  store.insertEntry({ kind: 'doc', title: 'chunk2', text: 'b', status: 'verified', author: 'indexer', sourcePath: 'docs/a.md' })
+  store.insertEntry({ kind: 'fact', title: 'manual', text: 'c', status: 'draft', author: 'session-1', sourcePath: 'docs/b.md' })
+  store.insertEntry({ kind: 'fact', title: 'nosource', text: 'd', status: 'draft', author: 'session-1' })
+  writeMemory(store, { kind: 'fact', title: 'manual2', text: 'e', sources: [{ path: 'docs/e.md' }], author: 'session-1' })
+  writeMemory(store, { kind: 'fact', title: 'manual2', text: 'e', sources: [{ path: 'docs/e.md' }], author: 'session-1' })
+  writeMemory(store, { kind: 'answer', title: 'cascade', text: 'f', sources: [{ path: 'docs/c.md' }], author: 'cascade:L3' })
+  writeMemory(store, { kind: 'answer', title: 'cascade-ref', text: 'g', sources: [{ ref: 'cascade:L3' }], author: 'cascade:L3' })
+  store.insertEntry({ kind: 'fact', title: 'stale', text: 'h', status: 'stale', author: 'session-1', sourcePath: 'docs/a.md' })
+  const first = memoryStats(store)
+  assert.equal(first.by_source['docs/a.md'], 2)
+  assert.equal(first.by_source['docs/b.md'], 1)
+  assert.equal(first.by_source['docs/e.md'], 1, 'manual + повторный write (dedup) считаются одной записью')
+  assert.equal(first.by_source['docs/c.md'], 1)
+  assert.equal(first.by_source['(none)'], 2, 'manual nosource + cascade ref-only')
+  assert.equal(first.by_namespace.demo, 7, 'stale не входит в by_namespace')
+  assert.ok(first.injected_tokens !== undefined)
+  assert.ok(first.by_status.verified >= 2)
+  assert.deepEqual(Object.keys(first).sort(), [
+    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_status', 'class_counts', 'db_bytes',
+    'dispatch', 'drafts_aged', 'entries', 'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft',
+    'knowledge_entries', 'knowledge_verified', 'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms',
+    'quota_limit', 'quota_remaining', 'quota_reset_at', 'saved_basis', 'saved_retrieval_tokens', 'saved_route_tokens',
+    'search_count', 'search_hits', 'tokens_saved_estimate', 'top_misses', 'writes_24h',
+  ])
 })
