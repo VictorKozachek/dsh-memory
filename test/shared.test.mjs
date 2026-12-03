@@ -12,6 +12,7 @@ import test from 'node:test'
 
 import * as plugin from '../lib/index.js'
 import { buildMemoryBlockAsync } from '../lib/inject.js'
+import { quotaStatus } from '../lib/quota.js'
 import { openStore } from '../lib/store.js'
 import { writeMemory } from '../lib/write.js'
 
@@ -217,4 +218,19 @@ test('share --dry-run: план без создания shared.db, --from фай
   assert.equal(out.copied, 0)
   assert.equal(existsSync(join(dir, 'shared.db')), false, 'dry-run не создаёт shared.db')
   assert.ok(out.reasons['kind:doc'] >= 1)
+})
+
+
+test('shared-promote не расходует квоту shared и идемпотентен', async (t) => {
+  const { memory, a, byName } = setup(t)
+  const execA = { agent: { session: { header: { cwd: a } } } }
+  const local = await byName.get('memory_write').execute({ kind: 'fact', title: 'Promote', text: 'promote me', sources: [{ path: 'docs/a.md' }] }, execA)
+  const shared = memory.sharedStoreFor(a)
+  assert.equal(quotaStatus(shared, { limit: 200, now: Date.now() }).writes_24h, 0)
+  await byName.get('memory_verify').execute({ id: local.id, verified_by: 'reviewer:1' }, execA)
+  assert.equal(shared.countEntries(), 1)
+  assert.equal(quotaStatus(shared, { limit: 200, now: Date.now() }).writes_24h, 0)
+  await byName.get('memory_verify').execute({ id: local.id, verified_by: 'reviewer:1' }, execA)
+  assert.equal(shared.countEntries(), 1)
+  assert.equal(quotaStatus(shared, { limit: 200, now: Date.now() }).writes_24h, 0)
 })
