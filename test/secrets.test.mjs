@@ -250,5 +250,16 @@ test('lowercase-first base64 блокируется; произвольные к
     const written = writeMemory(store, { kind: 'doc', title: 'artifact', text: 'ok', sources: [{ path }] })
     assert.ok(written.id > 0, path)
   }
-  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: hex }] }), /MEMORY_SECRET/u)
+  const rootPath = writeMemory(store, { kind: 'fact', title: 'x', text: 'ok', sources: [{ path: hex }] })
+  assert.ok(rootPath.id > 0)
+})
+
+test('policy 2026-12-03: path без generic high-entropy, ref strict, placeholders', (t) => {
+  const store = tempStore(t)
+  const hex = '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0'
+  assert.ok(writeMemory(store, { kind: 'fact', title: 'p', text: 'ok', sources: [{ path: `docs/${hex}` }] }).id > 0)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 'r', text: 'ok', sources: [{ ref: `docs/${hex}` }] }), /MEMORY_SECRET/u)
+  assert.ok(writeMemory(store, { kind: 'fact', title: 'u', text: 'ok', sources: [{ ref: `https://example.com/${hex}` }] }).id > 0)
+  assert.ok(writeMemory(store, { kind: 'fact', title: 's', text: 'ok', sources: [{ ref: `commit: ${hex}` }] }).id > 0)
+  assert.throws(() => writeMemory(store, { kind: 'fact', title: 't', text: hex, sources: [{ ref: 'x' }] }), /MEMORY_SECRET/u)
 })

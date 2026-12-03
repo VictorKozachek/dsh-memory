@@ -26,6 +26,16 @@
   пишется» выполняется для описаний/placeholder, но не для полных примеров
   ключей; для них политика fail-closed (тест `fail-closed: полные примеры`).
 
+## Политика 2026-12-03
+
+- `text`/`title`: строгий режим; random hex/base64 32+ с цифрами блокируется;
+  placeholders/prose проходят.
+- `sources.path`: всегда путь, generic high-entropy не применяется (known
+  ключи по regex всё ещё ловятся).
+- `sources.ref`: строгий режим, кроме URL и явного `sha`/`commit` контекста.
+- Полные примеры ключей в документации — fail-closed; criterion 2 сужен до
+  placeholder/prose.
+
 ## Запись
 
 `memory_write` проверяет `title`, `text`, `sources[].path/ref` **до вставки**.
