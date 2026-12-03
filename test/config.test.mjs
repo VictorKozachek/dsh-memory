@@ -60,7 +60,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
   assert.deepEqual(config.search, { default_status: 'verified', snippet_chars: 300, synonyms: true })
   assert.deepEqual(config.index, {
     include: ['**/*.md'],
-    exclude: ['.git/**', 'node_modules/**', 'target/**', 'dist/**', 'build/**', 'tmp/**', '.cache/**', 'worktrees/**', 'bench/**', 'test/**', 'docs/benchmark-*.md'],
+    exclude: ['.git/**', 'node_modules/**', 'target/**', 'worktrees/**', 'dist/**', 'build/**', 'tmp/**', '.cache/**'],
     max_chunk_tokens: 800,
     max_files: 5000,
     max_bytes: 64 * 1024 * 1024,

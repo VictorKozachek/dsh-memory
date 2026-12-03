@@ -40,6 +40,8 @@ dsh plugin --profile web add @vkozachek/dsh-memory   # затем перезап
 - `dsh-memory index` — индексация markdown-документации вручную (инкрементально, с отсечением секретов);
 - identity-дедуп `sha256(normalize text)+path+ref+class` и stale источника
   (`source_changed`/`source_gone`), см. [`docs/memory-identity.md`](docs/memory-identity.md);
+- docs индексируются по умолчанию; `docs/**` исключается только политикой
+  `.memory-policy.json`/конфигом;
 - `.memory-policy.json` v1 — canonical/exclude/stale_after_days/quota/dedup;
   квота `quota.writes_per_day` (default 200) — новые записи за 24ч, см.
   [`docs/memory-quota.md`](docs/memory-quota.md);
@@ -248,7 +250,7 @@ dsh-memory:
   search: { default_status: verified, snippet_chars: 300, synonyms: true }
   index:
     include: ["**/*.md"]
-    exclude: [".git/**", "node_modules/**", "target/**", "dist/**", "build/**", "tmp/**", ".cache/**", "worktrees/**", "bench/**", "test/**", "docs/benchmark-*.md"]
+    exclude: [".git/**", "node_modules/**", "target/**", "worktrees/**", "dist/**", "build/**", "tmp/**", ".cache/**"]
     max_chunk_tokens: 800
     max_files: 5000                                # per-workspace лимит файлов
     max_bytes: 67108864                            # 64 МБ markdown на воркспейс
