@@ -597,6 +597,8 @@ test('CLI: dsh-memory metrics --json и --out отдают стабильный 
   assert.equal(payload.totals.entries, 2)
   assert.equal(payload.totals.saved_basis, 'none')
   assert.equal(payload.totals.net_tokens, 0)
+  assert.deepEqual(payload.totals.by_namespace, { alpha: 1, beta: 1 })
+  assert.equal(payload.totals.by_source['(none)'], 2)
 
   const out = join(tempDir(t, 'dsh-memory-cli-out-'), 'metrics.json')
   execFileSync(process.execPath, [cliBin, 'metrics', '--db-path', dbDir, '--json', '--out', out], { encoding: 'utf8' })
