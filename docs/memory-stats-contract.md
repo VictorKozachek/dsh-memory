@@ -5,9 +5,9 @@
 ```json
 {
   "namespace": "demo",
-  "entries": 0,
+  "entries": 4,
   "archived": 0,
-  "by_status": {"draft": 0, "verified": 0, "stale": 0},
+  "by_status": {"draft": 1, "verified": 3, "stale": 0},
   "by_author": {},
   "class_counts": {},
   "by_source": {"docs/a.md": 2, "(none)": 1},

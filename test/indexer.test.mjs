@@ -587,6 +587,7 @@ test('CLI: dsh-memory metrics --json и --out отдают стабильный 
   for (const namespace of ['alpha', 'beta']) {
     const store = openStore({ dbPath: dbDir, namespace })
     store.insertEntry({ kind: 'fact', title: `Запись ${namespace}`, text: 'текст', status: 'verified' })
+    if (namespace === 'alpha') store.insertEntry({ kind: 'fact', title: 'stale', text: 'stale', status: 'stale' })
     store.close()
   }
 
@@ -594,10 +595,10 @@ test('CLI: dsh-memory metrics --json и --out отдают стабильный 
   const payload = JSON.parse(stdout)
   assert.equal(payload.schema, 1)
   assert.equal(payload.namespaces.length, 2)
-  assert.equal(payload.totals.entries, 2)
+  assert.equal(payload.totals.entries, 3)
   assert.equal(payload.totals.saved_basis, 'none')
   assert.equal(payload.totals.net_tokens, 0)
-  assert.deepEqual(payload.totals.by_namespace, { alpha: 1, beta: 1 })
+  assert.deepEqual(payload.totals.by_namespace, { alpha: 1, beta: 1 }, 'stale не входит в active by_namespace')
   assert.equal(payload.totals.by_source['(none)'], 2)
 
   const out = join(tempDir(t, 'dsh-memory-cli-out-'), 'metrics.json')
