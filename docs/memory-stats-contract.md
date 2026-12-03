@@ -35,16 +35,18 @@
   "p95_search_ms": null,
   "top_misses": [],
   "dispatch": {"count": 0, "fallback_rate": 0, "p50_ms": null, "p95_ms": null, "by_role": {}},
-  "shared": {"entries": 0, "verified": 0, "draft": 0, "hit_rate": 0, "injected_tokens": 0}
+  "shared": {"entries": 0, "verified": 0, "draft": 0, "hit_rate": 0, "injected_tokens": 0, "by_namespace": {"shared": 0}}
 }
 ```
 
 - `by_source` — **счётчик записей** по `source_path`, не токены; записи без
   источника попадают в `(none)`; archived/stale в `by_source` не входят
-  (только активные entries).
-- `by_namespace` — счётчик записей по namespace; `metrics --json` суммирует в
-  `totals.by_namespace` (одинаковые namespace складываются, не затираются);
-  `memory_stats.shared` содержит свой `by_namespace`.
+  (только активные entries). Cascade с ref-only уходит в `(none)` — это
+  ожидаемо, у записи нет source_path.
+- `by_namespace` — счётчик активных записей по namespace; `metrics --json`
+  суммирует в `totals.by_namespace` (одинаковые namespace складываются, не
+  затираются); `memory_stats.shared` содержит свой `by_namespace` и описан в
+  схеме shared.
 - Повторная запись/dedup/update не увеличивают `by_source`.
 - Токены по источникам — задача 069 (`by_source_tokens`), payload route/inject
   не меняется.
