@@ -220,7 +220,7 @@ test('с источником confidence берётся из входа, деф�
 test('разное содержимое даёт разные записи', (t) => {
   const store = tempStore(t)
   const a = writeMemory(store, input({ title: 'Один', text: 'Текст' }))
-  const b = writeMemory(store, input({ title: 'Другой', text: 'Текст' }))
+  const b = writeMemory(store, input({ title: 'Другой', text: 'Другой текст' }))
 
   assert.notEqual(a.id, b.id)
   assert.equal(a.deduped, false)

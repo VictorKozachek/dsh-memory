@@ -35,7 +35,7 @@ function writeDraft(store, overrides = {}) {
   return writeMemory(store, {
     kind: 'fact',
     title: `Знание ${Math.random().toString(16).slice(2)}`,
-    text: 'проверенное знание',
+    text: `проверенное знание ${Math.random().toString(16).slice(2)}`,
     sources: [{ path: 'docs/a.md' }],
     author: 'session-1',
     ...overrides,
