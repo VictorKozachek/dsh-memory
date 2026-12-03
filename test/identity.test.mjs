@@ -75,3 +75,15 @@ test('source_gone: verified stale(source_gone), draft удалён', (t) => {
   assert.equal(store.getEntry(verified.id).stale_reason, 'source_gone')
   assert.equal(store.getEntry(draft.id), null)
 })
+
+test('legacy identity NULL backfill и разные draft по class/ref не сливаются', (t) => {
+  const store = openStore({ dbPath: temp(t), namespace: 'demo', now: () => NOW })
+  t.after(() => store.close())
+  const legacy = store.insertEntry({ kind: 'fact', title: 'Legacy', text: 'legacy', status: 'draft', sourcePath: 'docs/a.md', sourceRef: 'r1', hash: 'legacy-hash', class: 'facts' })
+  const written = writeMemory(store, { kind: 'fact', title: 'Legacy', text: 'legacy', sources: [{ path: 'docs/a.md', ref: 'r1' }] }, { now: () => NOW })
+  assert.equal(written.id, legacy.id)
+  assert.ok(store.getEntry(legacy.id).identity)
+  const d1 = writeMemory(store, { kind: 'fact', title: 'F', text: 'x', sources: [{ path: 'docs/b.md', ref: 'r1' }], class: 'facts' }, { now: () => NOW })
+  const d2 = writeMemory(store, { kind: 'decision', title: 'D', text: 'x', sources: [{ path: 'docs/b.md', ref: 'r1' }], class: 'decisions' }, { now: () => NOW })
+  assert.notEqual(d1.id, d2.id)
+})
