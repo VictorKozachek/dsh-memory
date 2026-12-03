@@ -522,7 +522,7 @@ test('shared namespace: автоиндексация docs выключена, so
   const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [] }, shared: { enabled: true, namespace: 'shared' } }
   assert.equal(scheduler.maybeSchedule({ store, workspace: a, config, env: {} }), false)
   assert.equal(queue.length, 0)
-  assert.throws(() => indexWorkspace({ workspace: a, store, now: () => 1_000 }), /shared namespace/u)
+  assert.throws(() => indexWorkspace({ workspace: a, store, now: () => 1_000, sharedNamespace: 'shared' }), /shared namespace/u)
   assert.equal(store.listSources({ workspace: a }).length, 0)
 })
 
@@ -538,4 +538,25 @@ test('probe B не видит sources воркспейса A', (t) => {
   const scheduler = createAutoindexScheduler({ indexer: indexWorkspace, schedule: () => {}, now: () => 10_000, logger: () => {} })
   const config = { index: { autoindex: true, include: ['**/*.md'], exclude: [], refresh_ttl_ms: 600_000, probe_ttl_ms: 1_000 } }
   assert.equal(scheduler.maybeSchedule({ store, workspace: b, config, env: {} }), true)
+})
+
+
+test('custom shared namespace и локальный namespace shared не хардкодятся', (t) => {
+  const ws = tempDir(t)
+  writeFileSync(join(ws, 'README.md'), '# R\n\nR')
+  const custom = openStore({ dbPath: tempDir(t), namespace: 'global' })
+  t.after(() => custom.close())
+  assert.throws(() => indexWorkspace({ workspace: ws, store: custom, sharedNamespace: 'global' }), /shared namespace/u)
+  const local = openStore({ dbPath: tempDir(t), namespace: 'shared' })
+  t.after(() => local.close())
+  assert.ok(indexWorkspace({ workspace: ws, store: local, sharedNamespace: 'global' }).files >= 1)
+})
+
+test('legacy source workspace="" удаляется вместе с workspace source', (t) => {
+  const store = openStore({ dbPath: tempDir(t), namespace: 'demo' })
+  t.after(() => store.close())
+  store.upsertSource({ path: 'docs/a.md', sha256: 'a'.repeat(64), mtime: 1, indexedAt: 1, workspace: '' })
+  store.upsertSource({ path: 'docs/a.md', sha256: 'b'.repeat(64), mtime: 2, indexedAt: 2, workspace: '/ws' })
+  assert.equal(store.deleteSource('docs/a.md', { workspace: '/ws' }), true)
+  assert.equal(store.listSources({ workspace: '/ws' }).length, 0)
 })
