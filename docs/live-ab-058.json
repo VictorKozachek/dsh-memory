@@ -1,0 +1,1057 @@
+{
+  "generated_at": "2026-12-04T17:39:13.784Z",
+  "method": "retrospective session-log analysis; not a fresh A/B (DSH not restarted), user prompts matched exactly",
+  "sessions_root": "/Users/victor/.dsh/sessions",
+  "workspace": "/Users/victor/projects/dsh-memory",
+  "session_count": 29,
+  "turn_count": 647,
+  "question": "как устроен каскад L0 → L1 → L2 → L3?",
+  "matched_prompt": {
+    "question": "как устроен каскад L0 → L1 → L2 → L3?",
+    "on": {
+      "turns": 3,
+      "durationMs": 104282,
+      "usage": {
+        "input": 64990,
+        "output": 12881,
+        "cacheRead": 583936,
+        "cacheWrite": 0,
+        "total": 661807
+      },
+      "tools": {
+        "memory_search": 3,
+        "glob": 1,
+        "read": 15,
+        "bash": 19,
+        "grep": 1,
+        "memory_write": 1
+      },
+      "toolCalls": 40,
+      "retries": 0,
+      "errors": 0,
+      "injectionTokens": 888
+    },
+    "off": {
+      "turns": 3,
+      "durationMs": 82822,
+      "usage": {
+        "input": 57894,
+        "output": 11919,
+        "cacheRead": 490752,
+        "cacheWrite": 0,
+        "total": 560565
+      },
+      "tools": {
+        "memory_search": 5,
+        "bash": 11,
+        "grep": 5,
+        "read": 12,
+        "glob": 1
+      },
+      "toolCalls": 34,
+      "retries": 0,
+      "errors": 0,
+      "injectionTokens": 0
+    },
+    "delta": {
+      "durationMs": 21460,
+      "durationPct": 25.91,
+      "input": 7096,
+      "inputPct": 12.26,
+      "output": 962,
+      "outputPct": 8.07,
+      "cacheRead": 93184,
+      "cacheReadPct": 18.99,
+      "cacheWrite": 0,
+      "total": 101242,
+      "totalPct": 18.06,
+      "toolCalls": 6,
+      "retries": 0,
+      "errors": 0,
+      "injectionTokens": 888
+    }
+  },
+  "cross_arm_prompts": [
+    {
+      "prompt": "как устроен каскад L0 → L1 → L2 → L3?",
+      "on": {
+        "turns": 3,
+        "durationMs": 104282,
+        "usage": {
+          "input": 64990,
+          "output": 12881,
+          "cacheRead": 583936,
+          "cacheWrite": 0,
+          "total": 661807
+        },
+        "tools": {
+          "memory_search": 3,
+          "glob": 1,
+          "read": 15,
+          "bash": 19,
+          "grep": 1,
+          "memory_write": 1
+        },
+        "toolCalls": 40,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 888
+      },
+      "off": {
+        "turns": 3,
+        "durationMs": 82822,
+        "usage": {
+          "input": 57894,
+          "output": 11919,
+          "cacheRead": 490752,
+          "cacheWrite": 0,
+          "total": 560565
+        },
+        "tools": {
+          "memory_search": 5,
+          "bash": 11,
+          "grep": 5,
+          "read": 12,
+          "glob": 1
+        },
+        "toolCalls": 34,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 0
+      },
+      "delta": {
+        "durationMs": 21460,
+        "durationPct": 25.91,
+        "input": 7096,
+        "inputPct": 12.26,
+        "output": 962,
+        "outputPct": 8.07,
+        "cacheRead": 93184,
+        "cacheReadPct": 18.99,
+        "cacheWrite": 0,
+        "total": 101242,
+        "totalPct": 18.06,
+        "toolCalls": 6,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 888
+      },
+      "sessions": [
+        "session-d8bfc7d5-82fe-43a0-85a8-f7ab4e872de1",
+        "session-dbd44d65-c648-4cfc-8758-7f0198f067df",
+        "session-d907d8bb-9a7b-4468-a85d-24eeb840d9c9",
+        "session-f5d739ff-6ad9-486e-948a-9ea5a5e16a4e",
+        "session-0a68e964-0630-4951-afc8-e54e7bae9081",
+        "session-5a565610-67fb-4604-8ad5-4f9b45289fda"
+      ]
+    },
+    {
+      "prompt": "готово",
+      "on": {
+        "turns": 2,
+        "durationMs": 57616,
+        "usage": {
+          "input": 51621,
+          "output": 6086,
+          "cacheRead": 2311296,
+          "cacheWrite": 0,
+          "total": 2369003
+        },
+        "tools": {
+          "bash": 7
+        },
+        "toolCalls": 7,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 542
+      },
+      "off": {
+        "turns": 1,
+        "durationMs": 56704,
+        "usage": {
+          "input": 3541,
+          "output": 4430,
+          "cacheRead": 2469888,
+          "cacheWrite": 0,
+          "total": 2477859
+        },
+        "tools": {
+          "bash": 7
+        },
+        "toolCalls": 7,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 0
+      },
+      "delta": {
+        "durationMs": 912,
+        "durationPct": 1.61,
+        "input": 48080,
+        "inputPct": 1357.81,
+        "output": 1656,
+        "outputPct": 37.38,
+        "cacheRead": -158592,
+        "cacheReadPct": -6.42,
+        "cacheWrite": 0,
+        "total": -108856,
+        "totalPct": -4.39,
+        "toolCalls": 0,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 542
+      },
+      "sessions": [
+        "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0",
+        "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0",
+        "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0"
+      ]
+    },
+    {
+      "prompt": "привет. что у нас?",
+      "on": {
+        "turns": 1,
+        "durationMs": 32781,
+        "usage": {
+          "input": 1191,
+          "output": 1293,
+          "cacheRead": 339968,
+          "cacheWrite": 0,
+          "total": 342452
+        },
+        "tools": {
+          "bash": 2
+        },
+        "toolCalls": 2,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 276
+      },
+      "off": {
+        "turns": 1,
+        "durationMs": 221686,
+        "usage": {
+          "input": 7688,
+          "output": 8564,
+          "cacheRead": 10118784,
+          "cacheWrite": 0,
+          "total": 10135036
+        },
+        "tools": {
+          "bash": 11,
+          "memory_stats": 1,
+          "memory_search": 2,
+          "memory_write": 1
+        },
+        "toolCalls": 15,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 0
+      },
+      "delta": {
+        "durationMs": -188905,
+        "durationPct": -85.21,
+        "input": -6497,
+        "inputPct": -84.51,
+        "output": -7271,
+        "outputPct": -84.9,
+        "cacheRead": -9778816,
+        "cacheReadPct": -96.64,
+        "cacheWrite": 0,
+        "total": -9792584,
+        "totalPct": -96.62,
+        "toolCalls": -13,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 276
+      },
+      "sessions": [
+        "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0",
+        "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0"
+      ]
+    },
+    {
+      "prompt": "я перезапустил",
+      "on": {
+        "turns": 1,
+        "durationMs": 19413,
+        "usage": {
+          "input": 2204,
+          "output": 2345,
+          "cacheRead": 1163392,
+          "cacheWrite": 0,
+          "total": 1167941
+        },
+        "tools": {
+          "memory_search": 2,
+          "memory_stats": 1,
+          "bash": 2
+        },
+        "toolCalls": 5,
+        "retries": 0,
+        "errors": 0,
+        "injectionTokens": 309
+      },
+      "off": {
+        "turns": 1,
+        "durationMs": 124421,
+        "usage": {
+          "input": 3539,
+          "output": 4722,
+          "cacheRead": 6249984,
+          "cacheWrite": 0,
+          "total": 6258245
+        },
+        "tools": {
+          "bash": 5,
+          "memory_stats": 2,
+          "memory_search": 2
+        },
+        "toolCalls": 9,
+        "retries": 1,
+        "errors": 0,
+        "injectionTokens": 0
+      },
+      "delta": {
+        "durationMs": -105008,
+        "durationPct": -84.4,
+        "input": -1335,
+        "inputPct": -37.72,
+        "output": -2377,
+        "outputPct": -50.34,
+        "cacheRead": -5086592,
+        "cacheReadPct": -81.39,
+        "cacheWrite": 0,
+        "total": -5090304,
+        "totalPct": -81.34,
+        "toolCalls": -4,
+        "retries": -1,
+        "errors": 0,
+        "injectionTokens": 309
+      },
+      "sessions": [
+        "session-c270047e-8a5e-4ed1-876e-020d2afbefe7",
+        "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0"
+      ]
+    }
+  ],
+  "controlled_pair": null,
+  "injection_stats": {
+    "turns_with_injection": 241,
+    "max_tokens_estimate": 309,
+    "min_tokens_estimate": 59,
+    "token_estimate": "chars/4, не usage"
+  },
+  "metrics": {
+    "db": "/tmp/058-snapshot/dsh-memory.db",
+    "namespace": "dsh-memory",
+    "searches": 319,
+    "searchHits": 273,
+    "hit_rate": 0.8558,
+    "unique_queries": 223,
+    "repeated_queries": 47,
+    "repeated_search_events": 143,
+    "repeated_search_hits": 133,
+    "repeated_hit_rate": 0.9301,
+    "injected_tokens": 45475,
+    "saved_route_tokens": 21,
+    "saved_retrieval_tokens": 0,
+    "net_tokens": -45454
+  },
+  "sessions": [
+    {
+      "id": "session-3316728d-6ea6-4440-90b1-d4ed4910fbc0",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794237120949,
+      "turns": 154,
+      "arms": [
+        "off",
+        "on"
+      ],
+      "usage": {
+        "input": 1963015,
+        "output": 522401,
+        "cacheRead": 297454592,
+        "cacheWrite": 0,
+        "total": 299940008
+      },
+      "tools": {
+        "bash": 631,
+        "read": 10,
+        "list_agents": 13,
+        "ask_user_question": 7,
+        "todo_write": 2,
+        "team_task_create": 3,
+        "spawn_teammate": 3,
+        "write": 9,
+        "edit": 2,
+        "wait_agent": 12,
+        "team_task_list": 4,
+        "send_message": 7,
+        "web_search": 2,
+        "web_fetch": 1,
+        "job_list": 4,
+        "job_output": 7,
+        "memory_stats": 4,
+        "memory_search": 4,
+        "memory_write": 1,
+        "job_kill": 2,
+        "subagent": 1,
+        "schedule_create": 1
+      },
+      "injectionMessages": 30
+    },
+    {
+      "id": "b5156339-7713-4581-98ec-e0ff13385c93",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794237878709,
+      "turns": 3,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 46655,
+        "output": 85296,
+        "cacheRead": 4416896,
+        "cacheWrite": 0,
+        "total": 4548847
+      },
+      "tools": {
+        "team_task_get": 2,
+        "bash": 31,
+        "team_task_update": 8,
+        "write": 2,
+        "read": 9,
+        "send_message": 3,
+        "team_task_list": 1
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "732ccc77-2af4-4e30-bf5a-dcdd3f54229c",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794237954327,
+      "turns": 3,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 46705,
+        "output": 85833,
+        "cacheRead": 8649984,
+        "cacheWrite": 0,
+        "total": 8782522
+      },
+      "tools": {
+        "team_task_get": 2,
+        "team_task_update": 2,
+        "bash": 30,
+        "write": 5,
+        "read": 20,
+        "edit": 39,
+        "send_message": 3,
+        "team_task_list": 1
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "3fcf140e-9e00-42b6-ac23-979dbdef11d1",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794238954198,
+      "turns": 2,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 29046,
+        "output": 65097,
+        "cacheRead": 1458304,
+        "cacheWrite": 0,
+        "total": 1552447
+      },
+      "tools": {
+        "team_task_get": 1,
+        "bash": 20,
+        "team_task_update": 2,
+        "read": 5,
+        "send_message": 2
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-a7941395-72de-4f01-8ea6-9dd6d9619a7f",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794239983331,
+      "turns": 175,
+      "arms": [
+        "off",
+        "on"
+      ],
+      "usage": {
+        "input": 7207949,
+        "output": 1835269,
+        "cacheRead": 1432205824,
+        "cacheWrite": 0,
+        "total": 1441249042
+      },
+      "tools": {
+        "bash": 2856,
+        "read": 114,
+        "write": 39,
+        "edit": 168
+      },
+      "injectionMessages": 72
+    },
+    {
+      "id": "session-f8d28dca-9af0-464f-975a-cea063ac56dd",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794240029395,
+      "turns": 163,
+      "arms": [
+        "off",
+        "on"
+      ],
+      "usage": {
+        "input": 5500185,
+        "output": 1233837,
+        "cacheRead": 593957504,
+        "cacheWrite": 0,
+        "total": 600691526
+      },
+      "tools": {
+        "skill": 1,
+        "read": 44,
+        "bash": 1378,
+        "job_kill": 2,
+        "write": 114,
+        "job_output": 1
+      },
+      "injectionMessages": 71
+    },
+    {
+      "id": "session-202ea109-6b35-4422-994f-885d8cd28163",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794240055184,
+      "turns": 83,
+      "arms": [
+        "off",
+        "on"
+      ],
+      "usage": {
+        "input": 5805514,
+        "output": 1031432,
+        "cacheRead": 392528512,
+        "cacheWrite": 0,
+        "total": 399365458
+      },
+      "tools": {
+        "read": 93,
+        "bash": 1070,
+        "skill": 1,
+        "todo_write": 1,
+        "web_fetch": 1,
+        "job_output": 6,
+        "job_kill": 1,
+        "edit": 1
+      },
+      "injectionMessages": 27
+    },
+    {
+      "id": "session-33891040-a0ae-46db-93cf-07a3a330260d",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794494052123,
+      "turns": 2,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 31139,
+        "output": 5774,
+        "cacheRead": 373504,
+        "cacheWrite": 0,
+        "total": 410417
+      },
+      "tools": {
+        "bash": 20,
+        "read": 4
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-1c1229b9-6ed0-4b24-b54f-2bf3b98ee612",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794497041275,
+      "turns": 1,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 3221,
+        "output": 441,
+        "cacheRead": 19840,
+        "cacheWrite": 0,
+        "total": 23502
+      },
+      "tools": {
+        "bash": 1
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-16ac3655-9eae-4839-a452-3763a314e56c",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794515912925,
+      "turns": 2,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 10621,
+        "output": 4864,
+        "cacheRead": 189184,
+        "cacheWrite": 0,
+        "total": 204669
+      },
+      "tools": {
+        "bash": 16,
+        "grep": 1
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "819327f8-e877-42db-b884-1ca5107222ac",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1794925229765,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 82547,
+        "output": 39156,
+        "cacheRead": 3688192,
+        "cacheWrite": 0,
+        "total": 3809895
+      },
+      "tools": {
+        "bash": 62,
+        "read": 8,
+        "send_message": 1
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "session-d8bfc7d5-82fe-43a0-85a8-f7ab4e872de1",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795014367803,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 23809,
+        "output": 3949,
+        "cacheRead": 148352,
+        "cacheWrite": 0,
+        "total": 176110
+      },
+      "tools": {
+        "memory_search": 1,
+        "glob": 1,
+        "read": 4,
+        "bash": 4,
+        "grep": 1,
+        "memory_write": 1
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "session-742b8ece-4699-4a8e-83b7-fff5b18f74a7",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795014389421,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 6984,
+        "output": 1164,
+        "cacheRead": 52992,
+        "cacheWrite": 0,
+        "total": 61140
+      },
+      "tools": {
+        "bash": 3,
+        "grep": 1,
+        "memory_search": 1
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "6d6b5e97-125f-464e-8876-eb1a884abd0b",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795189630271,
+      "turns": 0,
+      "arms": [],
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+      },
+      "tools": {},
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-be863bbc-2645-439e-8f53-28b672041fa7",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795191061573,
+      "turns": 3,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 30954,
+        "output": 7475,
+        "cacheRead": 396672,
+        "cacheWrite": 0,
+        "total": 435101
+      },
+      "tools": {
+        "bash": 4,
+        "grep": 2,
+        "read": 15
+      },
+      "injectionMessages": 3
+    },
+    {
+      "id": "session-f5d739ff-6ad9-486e-948a-9ea5a5e16a4e",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795201237482,
+      "turns": 1,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 17508,
+        "output": 4666,
+        "cacheRead": 199680,
+        "cacheWrite": 0,
+        "total": 221854
+      },
+      "tools": {
+        "memory_search": 2,
+        "bash": 6,
+        "grep": 1,
+        "read": 3
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-dbd44d65-c648-4cfc-8758-7f0198f067df",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795201391892,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 18968,
+        "output": 4668,
+        "cacheRead": 222080,
+        "cacheWrite": 0,
+        "total": 245716
+      },
+      "tools": {
+        "memory_search": 1,
+        "bash": 6,
+        "read": 6
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "session-d907d8bb-9a7b-4468-a85d-24eeb840d9c9",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795202285161,
+      "turns": 2,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 25652,
+        "output": 4305,
+        "cacheRead": 222464,
+        "cacheWrite": 0,
+        "total": 252421
+      },
+      "tools": {
+        "memory_search": 1,
+        "bash": 9,
+        "read": 5
+      },
+      "injectionMessages": 2
+    },
+    {
+      "id": "session-0a68e964-0630-4951-afc8-e54e7bae9081",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795202356204,
+      "turns": 2,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 20018,
+        "output": 4066,
+        "cacheRead": 165760,
+        "cacheWrite": 0,
+        "total": 189844
+      },
+      "tools": {
+        "memory_search": 3,
+        "grep": 2,
+        "read": 5,
+        "glob": 1,
+        "bash": 2
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-5a565610-67fb-4604-8ad5-4f9b45289fda",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795202521742,
+      "turns": 2,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 24574,
+        "output": 4020,
+        "cacheRead": 170368,
+        "cacheWrite": 0,
+        "total": 198962
+      },
+      "tools": {
+        "memory_search": 2,
+        "bash": 3,
+        "grep": 2,
+        "read": 4
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-41296995-5d31-4378-bae6-8f47ca39ad3c",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795203410606,
+      "turns": 1,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 537,
+        "output": 318,
+        "cacheRead": 11520,
+        "cacheWrite": 0,
+        "total": 12375
+      },
+      "tools": {},
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-86590074-4330-453e-81db-178003e8758c",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795437597358,
+      "turns": 1,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 537,
+        "output": 439,
+        "cacheRead": 11520,
+        "cacheWrite": 0,
+        "total": 12496
+      },
+      "tools": {},
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-364f2918-fdfb-4444-907d-52bda8568790",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795797312410,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 66096,
+        "output": 41062,
+        "cacheRead": 3322112,
+        "cacheWrite": 0,
+        "total": 3429270
+      },
+      "tools": {
+        "bash": 47,
+        "write": 9,
+        "read": 8,
+        "edit": 10
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "session-8aa90db1-32de-4e23-8cc4-b9f2f73934cb",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795797546196,
+      "turns": 1,
+      "arms": [
+        "off"
+      ],
+      "usage": {
+        "input": 79058,
+        "output": 44572,
+        "cacheRead": 5224192,
+        "cacheWrite": 0,
+        "total": 5347822
+      },
+      "tools": {
+        "bash": 57,
+        "grep": 1,
+        "list_agents": 1,
+        "read": 8,
+        "ask_user_question": 1,
+        "write": 4,
+        "edit": 8
+      },
+      "injectionMessages": 0
+    },
+    {
+      "id": "session-c270047e-8a5e-4ed1-876e-020d2afbefe7",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795797800937,
+      "turns": 33,
+      "arms": [
+        "on",
+        "off"
+      ],
+      "usage": {
+        "input": 1714763,
+        "output": 314056,
+        "cacheRead": 207989888,
+        "cacheWrite": 0,
+        "total": 210018707
+      },
+      "tools": {
+        "bash": 441,
+        "memory_stats": 12,
+        "write": 15,
+        "edit": 71,
+        "read": 55,
+        "memory_search": 20,
+        "todo_write": 2,
+        "memory_write": 3,
+        "ask_user_question": 4,
+        "subagent": 4,
+        "list_agents": 16,
+        "send_message": 10,
+        "schedule_create": 3,
+        "skill": 1,
+        "memory_verify": 1
+      },
+      "injectionMessages": 28
+    },
+    {
+      "id": "c5535474-668e-40e5-93bd-ec5a247b9c66",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795800064150,
+      "turns": 4,
+      "arms": [
+        "on",
+        "off"
+      ],
+      "usage": {
+        "input": 407235,
+        "output": 98913,
+        "cacheRead": 12516480,
+        "cacheWrite": 0,
+        "total": 13022628
+      },
+      "tools": {
+        "bash": 134,
+        "job_output": 4,
+        "send_message": 4
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "eba538c6-2edd-4c8e-80ca-d8ed12623ed4",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795800064151,
+      "turns": 2,
+      "arms": [
+        "on",
+        "off"
+      ],
+      "usage": {
+        "input": 80143,
+        "output": 71533,
+        "cacheRead": 5127936,
+        "cacheWrite": 0,
+        "total": 5279612
+      },
+      "tools": {
+        "bash": 92,
+        "read": 2,
+        "memory_stats": 1,
+        "write": 4,
+        "send_message": 2
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "c4a6e0b8-bf10-4cda-823b-5af51c04f975",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1795800467898,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 109391,
+        "output": 62941,
+        "cacheRead": 9315584,
+        "cacheWrite": 0,
+        "total": 9487916
+      },
+      "tools": {
+        "bash": 73,
+        "read": 8,
+        "send_message": 2,
+        "todo_write": 2,
+        "edit": 7
+      },
+      "injectionMessages": 1
+    },
+    {
+      "id": "1c59c024-265f-41be-a4ac-d7eb5b171d85",
+      "cwd": "/Users/victor/projects/dsh-memory",
+      "createdAt": 1796405119231,
+      "turns": 1,
+      "arms": [
+        "on"
+      ],
+      "usage": {
+        "input": 118016,
+        "output": 53506,
+        "cacheRead": 6231040,
+        "cacheWrite": 0,
+        "total": 6402562
+      },
+      "tools": {
+        "bash": 73,
+        "read": 5,
+        "write": 5,
+        "edit": 1
+      },
+      "injectionMessages": 1
+    }
+  ]
+}

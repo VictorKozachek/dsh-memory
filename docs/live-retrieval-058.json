@@ -1,0 +1,180 @@
+{
+  "generated_at": "2026-12-04T17:38:25.886Z",
+  "db": "/tmp/058-snapshot/dsh-memory.db",
+  "namespace": "dsh-memory",
+  "workspace": "/Users/victor/projects/dsh-memory",
+  "questions": "/Users/victor/projects/dsh-memory/worktrees/058/bench/questions/real.json",
+  "limit": 10,
+  "snippet_chars": 300,
+  "token_budget": 600,
+  "method": "retrieval-only: before = full source file, after = L1 block + source on miss; not an end-to-end A/B",
+  "count": 10,
+  "hits": 6,
+  "hit_rate": 0.6,
+  "tokens_before": 69531,
+  "tokens_after": 39662,
+  "saved_tokens": 29869,
+  "saved_pct": 42.96,
+  "rows": [
+    {
+      "id": "r01",
+      "query": "Почему память проекта локальная и не требует сети и ключей?",
+      "source": "README.md",
+      "relevant": false,
+      "baseline": 8964,
+      "blockTokens": 414,
+      "cost": 9378,
+      "saved": -414,
+      "latencyMs": 15.2,
+      "sources": [
+        "docs/benchmark-real.md",
+        "spec.md",
+        "bench/fixtures/project/docs/memory.md"
+      ]
+    },
+    {
+      "id": "r02",
+      "query": "Как устроен каскад L0 L1 L2 L3 и когда вызывается основная модель?",
+      "source": "README.md",
+      "relevant": true,
+      "baseline": 8964,
+      "blockTokens": 391,
+      "cost": 391,
+      "saved": 8573,
+      "latencyMs": 5.84,
+      "sources": [
+        "bench/fixtures/project/docs/cascade.md",
+        "docs/benchmark-real.md",
+        "README.md"
+      ]
+    },
+    {
+      "id": "r03",
+      "query": "Сколько записей и токенов в инъекции памяти за ход?",
+      "source": "README.md",
+      "relevant": false,
+      "baseline": 8964,
+      "blockTokens": 373,
+      "cost": 9337,
+      "saved": -373,
+      "latencyMs": 4.56,
+      "sources": [
+        "docs/benchmark-real.md",
+        ".kanban/tasks/046.md",
+        ".kanban/tasks/045.md"
+      ]
+    },
+    {
+      "id": "r04",
+      "query": "Какие инструменты memory.search write verify invalidate stats предоставляет плагин?",
+      "source": "README.md",
+      "relevant": true,
+      "baseline": 8964,
+      "blockTokens": 378,
+      "cost": 378,
+      "saved": 8586,
+      "latencyMs": 4.79,
+      "sources": [
+        "docs/benchmark-real.md",
+        ".kanban/tasks/031.md",
+        "README.md"
+      ]
+    },
+    {
+      "id": "r05",
+      "query": "Как запустить бенчмарк MVP и какие у него цели по hit-rate и экономии?",
+      "source": "README.md",
+      "relevant": true,
+      "baseline": 8964,
+      "blockTokens": 382,
+      "cost": 382,
+      "saved": 8582,
+      "latencyMs": 5.37,
+      "sources": [
+        "docs/benchmark-real.md",
+        "bench/fixtures/project/docs/metrics.md",
+        "README.md"
+      ]
+    },
+    {
+      "id": "r06",
+      "query": "Как настраиваются namespace db_path и переменные DSH_MEMORY?",
+      "source": "README.md",
+      "relevant": false,
+      "baseline": 8964,
+      "blockTokens": 353,
+      "cost": 9317,
+      "saved": -353,
+      "latencyMs": 5.74,
+      "sources": [
+        "docs/benchmark-real.md",
+        ".kanban/specs/005.md",
+        "spec.md"
+      ]
+    },
+    {
+      "id": "r07",
+      "query": "Какие границы безопасности и как отсеиваются секреты?",
+      "source": "README.md",
+      "relevant": false,
+      "baseline": 8964,
+      "blockTokens": 389,
+      "cost": 9353,
+      "saved": -389,
+      "latencyMs": 4.48,
+      "sources": [
+        "docs/benchmark-real.md",
+        "bench/fixtures/project/docs/indexer.md",
+        "spec.md"
+      ]
+    },
+    {
+      "id": "r08",
+      "query": "Какие роли в протоколе и что делает оркестратор?",
+      "source": "AGENTS.md",
+      "relevant": true,
+      "baseline": 2261,
+      "blockTokens": 379,
+      "cost": 379,
+      "saved": 1882,
+      "latencyMs": 4.02,
+      "sources": [
+        ".kanban/tasks/README.md",
+        "AGENTS.md",
+        "docs/benchmark-real.md"
+      ]
+    },
+    {
+      "id": "r09",
+      "query": "Как проходит жизненный цикл задачи от todo до merged?",
+      "source": "AGENTS.md",
+      "relevant": true,
+      "baseline": 2261,
+      "blockTokens": 373,
+      "cost": 373,
+      "saved": 1888,
+      "latencyMs": 4.56,
+      "sources": [
+        "AGENTS.md",
+        "docs/benchmark-real.md",
+        ".kanban/tasks/014.md"
+      ]
+    },
+    {
+      "id": "r10",
+      "query": "Какие правила про общие файлы и git push?",
+      "source": "AGENTS.md",
+      "relevant": true,
+      "baseline": 2261,
+      "blockTokens": 374,
+      "cost": 374,
+      "saved": 1887,
+      "latencyMs": 4.81,
+      "sources": [
+        "AGENTS.md",
+        "docs/benchmark-real.md",
+        ".kanban/tasks/README.md"
+      ]
+    }
+  ]
+}
