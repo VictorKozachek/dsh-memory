@@ -1,14 +1,15 @@
 {
-  "generated_at": "2026-12-04T17:38:21.183Z",
-  "source": "/Users/victor/.dsh/memory",
-  "work": "/tmp/dsh-058-ops-final",
+  "generated_at": "2026-12-04T17:44:23.580Z",
+  "sanitized": "home → ~",
+  "source": "/tmp/058-snapshot",
+  "work": "/tmp/dsh-058-ops-final2",
   "steps": {
     "backup_restore": {
-      "source_db": "/Users/victor/.dsh/memory/dsh-memory.db",
+      "source_db": "/tmp/058-snapshot/dsh-memory.db",
       "export_bytes": 17641472,
-      "export_sha256": "83ec0a89f385bc5d0d32a14d6baf9ae480aa51cca2a9fc71a7bf4882c8a08d3d",
+      "export_sha256": "b2b489914aa63e04db10d743cfb34054b7d59bb57de797ede3368afa3649171b",
       "export_integrity": "ok",
-      "restore_sha256": "54b369e9bfea9d259d1937cf818ad16c81da0962136b8423acbf1136ef11536f",
+      "restore_sha256": "247465822bce8c4f420dc9852a31139d5193d52825c2c3c47468fd262ad86287",
       "byte_identical": false,
       "byte_identical_note": "restore переоткрывается в WAL-режиме, поэтому байты заголовка меняются; логическое содержимое сверяется по entries/archive/integrity",
       "source_entries": 1268,
@@ -40,14 +41,14 @@
         "source_unchanged": true
       },
       "source_before": {
-        "bytes": 17858560,
-        "mtime": 1796405080151.9595,
-        "sha256": "033c2f73396ab243dc402968503069247f82f9874b84666ab0022e45f9d08ca1"
+        "bytes": 17641472,
+        "mtime": 1796405691225.0596,
+        "sha256": "83ec0a89f385bc5d0d32a14d6baf9ae480aa51cca2a9fc71a7bf4882c8a08d3d"
       },
       "source_after": {
-        "bytes": 17858560,
-        "mtime": 1796405080151.9595,
-        "sha256": "033c2f73396ab243dc402968503069247f82f9874b84666ab0022e45f9d08ca1"
+        "bytes": 17641472,
+        "mtime": 1796405691225.0596,
+        "sha256": "83ec0a89f385bc5d0d32a14d6baf9ae480aa51cca2a9fc71a7bf4882c8a08d3d"
       },
       "source_modified_during_run": false,
       "source_note": "источник открывается только readOnly (VACUUM INTO); дрейф хэша означает запись другой живой сессии, а не этого скрипта"
@@ -61,127 +62,127 @@
       "entries_after": 1278,
       "entries_added": 10,
       "distinct_titles": 10,
-      "max_worker_ms": 19.625792000000004,
+      "max_worker_ms": 55.863417,
       "integrity": "ok",
       "worker_results": [
         {
           "worker": 0,
           "title": "concurrent-0",
           "write": {
-            "id": 1286,
+            "id": 1295,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 19.625792000000004,
+          "ms": 55.863417,
           "error": null
         },
         {
           "worker": 1,
           "title": "concurrent-1",
           "write": {
-            "id": 1288,
+            "id": 1290,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 17.987042000000002,
+          "ms": 40.21962500000001,
           "error": null
         },
         {
           "worker": 2,
           "title": "concurrent-2",
           "write": {
-            "id": 1294,
+            "id": 1291,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 7.896124999999998,
+          "ms": 14.288666000000006,
           "error": null
         },
         {
           "worker": 3,
           "title": "concurrent-3",
           "write": {
-            "id": 1287,
+            "id": 1286,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 10.582291999999995,
+          "ms": 21.8305,
           "error": null
         },
         {
           "worker": 4,
           "title": "concurrent-4",
           "write": {
-            "id": 1295,
+            "id": 1294,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 9.781417000000005,
+          "ms": 21.110791000000006,
           "error": null
         },
         {
           "worker": 5,
           "title": "concurrent-5",
           "write": {
-            "id": 1293,
+            "id": 1289,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 15.806792000000002,
+          "ms": 22.221499999999992,
           "error": null
         },
         {
           "worker": 6,
           "title": "concurrent-6",
           "write": {
-            "id": 1292,
+            "id": 1293,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 5,
-          "ms": 6.821957999999995,
+          "ms": 14.271750000000011,
           "error": null
         },
         {
           "worker": 7,
           "title": "concurrent-7",
           "write": {
-            "id": 1291,
+            "id": 1287,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 1,
-          "ms": 8.927834000000004,
+          "ms": 35.49033300000001,
           "error": null
         },
         {
           "worker": 8,
           "title": "concurrent-8",
           "write": {
-            "id": 1290,
+            "id": 1288,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 1,
-          "ms": 10.531208000000007,
+          "ms": 17.197583999999992,
           "error": null
         },
         {
           "worker": 9,
           "title": "concurrent-9",
           "write": {
-            "id": 1289,
+            "id": 1292,
             "deduped": false,
             "status": "draft"
           },
           "search_hits": 3,
-          "ms": 8.587165999999996,
+          "ms": 13.291416999999996,
           "error": null
         }
       ]
@@ -198,7 +199,7 @@
       "read_only_search_error": null,
       "read_only_write_error": {
         "code": "MEMORY_DB_READONLY",
-        "message": "dsh-memory: хранилище /tmp/dsh-058-ops-final/readonly/dsh-memory.db открыто read-only; запись запрещена"
+        "message": "dsh-memory: хранилище /tmp/dsh-058-ops-final2/readonly/dsh-memory.db открыто read-only; запись запрещена"
       },
       "read_only_write_blocked": true,
       "foreign_db_reproducible": false,

@@ -26,6 +26,14 @@ import { openStore } from '../lib/store.js'
 
 /** Источники, которые попали в блок `[memory]` (формат `(path, status)`). */
 const SOURCE_PROBE = /\(([^(),]+), (?:verified|draft|stale)\)/gu
+const HOME = homedir()
+
+/** Путь без домашнего каталога: артефакт в репозиторий не должен светить /Users/… */
+function cleanPath(path) {
+  if (path === '') return ''
+  if (path === HOME) return '~'
+  return path.startsWith(`${HOME}/`) ? `~/${path.slice(HOME.length + 1)}` : path
+}
 
 /** Разобрать аргументы. */
 function parseArgs(argv) {
@@ -115,10 +123,11 @@ function main(options) {
 
   const report = {
     generated_at: new Date().toISOString(),
-    db: dbFile,
+    sanitized: 'home → ~',
+    db: cleanPath(dbFile),
     namespace: options.namespace,
-    workspace: options.workspace,
-    questions: options.questions,
+    workspace: cleanPath(options.workspace),
+    questions: cleanPath(options.questions),
     limit: options.limit,
     snippet_chars: options.snippetChars,
     token_budget: options.tokenBudget,

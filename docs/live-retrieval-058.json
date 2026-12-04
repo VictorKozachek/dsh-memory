@@ -1,9 +1,10 @@
 {
-  "generated_at": "2026-12-04T17:38:25.886Z",
+  "generated_at": "2026-12-04T17:45:09.692Z",
+  "sanitized": "home → ~",
   "db": "/tmp/058-snapshot/dsh-memory.db",
   "namespace": "dsh-memory",
-  "workspace": "/Users/victor/projects/dsh-memory",
-  "questions": "/Users/victor/projects/dsh-memory/worktrees/058/bench/questions/real.json",
+  "workspace": "~/projects/dsh-memory",
+  "questions": "~/projects/dsh-memory/worktrees/058/bench/questions/real.json",
   "limit": 10,
   "snippet_chars": 300,
   "token_budget": 600,
@@ -25,7 +26,7 @@
       "blockTokens": 414,
       "cost": 9378,
       "saved": -414,
-      "latencyMs": 15.2,
+      "latencyMs": 16.67,
       "sources": [
         "docs/benchmark-real.md",
         "spec.md",
@@ -41,7 +42,7 @@
       "blockTokens": 391,
       "cost": 391,
       "saved": 8573,
-      "latencyMs": 5.84,
+      "latencyMs": 6.09,
       "sources": [
         "bench/fixtures/project/docs/cascade.md",
         "docs/benchmark-real.md",
@@ -57,7 +58,7 @@
       "blockTokens": 373,
       "cost": 9337,
       "saved": -373,
-      "latencyMs": 4.56,
+      "latencyMs": 3.7,
       "sources": [
         "docs/benchmark-real.md",
         ".kanban/tasks/046.md",
@@ -73,7 +74,7 @@
       "blockTokens": 378,
       "cost": 378,
       "saved": 8586,
-      "latencyMs": 4.79,
+      "latencyMs": 4.77,
       "sources": [
         "docs/benchmark-real.md",
         ".kanban/tasks/031.md",
@@ -89,7 +90,7 @@
       "blockTokens": 382,
       "cost": 382,
       "saved": 8582,
-      "latencyMs": 5.37,
+      "latencyMs": 5.65,
       "sources": [
         "docs/benchmark-real.md",
         "bench/fixtures/project/docs/metrics.md",
@@ -105,7 +106,7 @@
       "blockTokens": 353,
       "cost": 9317,
       "saved": -353,
-      "latencyMs": 5.74,
+      "latencyMs": 4.88,
       "sources": [
         "docs/benchmark-real.md",
         ".kanban/specs/005.md",
@@ -121,7 +122,7 @@
       "blockTokens": 389,
       "cost": 9353,
       "saved": -389,
-      "latencyMs": 4.48,
+      "latencyMs": 3.78,
       "sources": [
         "docs/benchmark-real.md",
         "bench/fixtures/project/docs/indexer.md",
@@ -137,7 +138,7 @@
       "blockTokens": 379,
       "cost": 379,
       "saved": 1882,
-      "latencyMs": 4.02,
+      "latencyMs": 4.5,
       "sources": [
         ".kanban/tasks/README.md",
         "AGENTS.md",
@@ -153,7 +154,7 @@
       "blockTokens": 373,
       "cost": 373,
       "saved": 1888,
-      "latencyMs": 4.56,
+      "latencyMs": 4.64,
       "sources": [
         "AGENTS.md",
         "docs/benchmark-real.md",
@@ -169,7 +170,7 @@
       "blockTokens": 374,
       "cost": 374,
       "saved": 1887,
-      "latencyMs": 4.81,
+      "latencyMs": 3.87,
       "sources": [
         "AGENTS.md",
         "docs/benchmark-real.md",

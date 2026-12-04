@@ -27,13 +27,28 @@
  */
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const DEFAULT_QUESTION = 'как устроен каскад L0 → L1 → L2 → L3?'
 const DAY_MS = 24 * 60 * 60 * 1_000
+const HOME = homedir()
+
+/** Путь без домашнего каталога: артефакт в репозиторий не должен светить /Users/… */
+function cleanPath(path) {
+  if (path === '') return ''
+  if (path === HOME) return '~'
+  return path.startsWith(`${HOME}/`) ? `~/${path.slice(HOME.length + 1)}` : path
+}
+
+/** Стабильный ярлык сессии: полный id в артефакте не нужен, но связь сохраняется. */
+function sessionLabel(id) {
+  if (id === '') return ''
+  return `session-${createHash('sha256').update(id).digest('hex').slice(0, 10)}`
+}
 
 /** Разобрать аргументы. */
 function parseArgs(argv) {
@@ -363,27 +378,38 @@ function main(options) {
   }
 
   const injectionEstimates = allTurns.map((turn) => turn.injectionTokensEstimate).filter((tokens) => tokens > 0)
+  const metrics = analyzeMetrics(options.db, options.namespace)
+  if (typeof metrics.db === 'string') metrics.db = cleanPath(metrics.db)
+  const safeGroups = crossArmPrompts.map((group) => ({ ...group, sessions: group.sessions.map(sessionLabel) }))
+  const safePair = controlledPair === null
+    ? null
+    : {
+        ...controlledPair,
+        on: { ...controlledPair.on, id: sessionLabel(controlledPair.on.id) },
+        off: { ...controlledPair.off, id: sessionLabel(controlledPair.off.id) },
+      }
   const report = {
     generated_at: new Date().toISOString(),
     method: 'retrospective session-log analysis; not a fresh A/B (DSH not restarted), user prompts matched exactly',
-    sessions_root: options.sessions,
-    workspace: options.workspace,
+    sanitized: 'home → ~, session ids → sha256 prefix; full ids stay only in the owner\'s ~/.dsh/sessions',
+    sessions_root: cleanPath(options.sessions),
+    workspace: cleanPath(options.workspace),
     session_count: sessions.length,
     turn_count: allTurns.length,
     question: options.question,
     matched_prompt: matched,
-    cross_arm_prompts: crossArmPrompts,
-    controlled_pair: controlledPair,
+    cross_arm_prompts: safeGroups,
+    controlled_pair: safePair,
     injection_stats: {
       turns_with_injection: injectionEstimates.length,
       max_tokens_estimate: injectionEstimates.length === 0 ? null : Math.max(...injectionEstimates),
       min_tokens_estimate: injectionEstimates.length === 0 ? null : Math.min(...injectionEstimates),
       token_estimate: 'chars/4, не usage',
     },
-    metrics: analyzeMetrics(options.db, options.namespace),
+    metrics,
     sessions: sessions.map((session) => ({
-      id: session.id,
-      cwd: session.cwd,
+      id: sessionLabel(session.id),
+      cwd: cleanPath(session.cwd),
       createdAt: session.createdAt,
       turns: session.turns.length,
       arms: [...new Set(session.turns.map((turn) => turn.arm))],
@@ -392,7 +418,7 @@ function main(options) {
       injectionMessages: session.turns.reduce((sum, turn) => sum + turn.injectionMessages, 0),
     })),
     turns: allTurns.map((turn) => ({
-      sessionId: turn.sessionId,
+      sessionId: sessionLabel(turn.sessionId),
       createdAt: turn.createdAt,
       prompt: turn.prompt,
       arm: turn.arm,

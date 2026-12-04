@@ -46,8 +46,16 @@ import { searchMemory } from '../lib/search.js'
 import { writeMemory } from '../lib/write.js'
 
 const DAY_MS = 24 * 60 * 60 * 1_000
-/** Namespace живой БД dsh-memory (воркспейс `/Users/victor/projects/dsh-memory`). */
+const HOME = homedir()
+/** Namespace живой БД dsh-memory (воркспейс проекта). */
 const LIVE_NAMESPACE = 'dsh-memory'
+
+/** Путь без домашнего каталога: артефакт в репозиторий не должен светить /Users/… */
+function cleanPath(path) {
+  if (path === '') return ''
+  if (path === HOME) return '~'
+  return path.startsWith(`${HOME}/`) ? `~/${path.slice(HOME.length + 1)}` : path
+}
 /** Простой паттерн секретов для контрольного сканирования восстановленной БД. */
 const SECRET_PROBE = /(?:glpat-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9_-]{48,})/u
 
@@ -184,10 +192,10 @@ function modeOf(file) {
 
 /** Основной прогон. */
 async function main(options) {
-  const report = { generated_at: new Date().toISOString(), source: options.source, work: '', steps: {} }
+  const report = { generated_at: new Date().toISOString(), sanitized: 'home → ~', source: cleanPath(options.source), work: '', steps: {} }
   const work = options.work === '' ? mkdtempSync(join(tmpdir(), 'dsh-058-ops-')) : options.work
   mkdirSync(work, { recursive: true })
-  report.work = work
+  report.work = cleanPath(work)
 
   // ---------- 1. backup/restore ----------
   const exportDir = join(work, 'export')
@@ -223,7 +231,7 @@ async function main(options) {
   const restoreInspect = inspect(restoreDir)
   const restoreStats = statsOf(restoreDir)
   report.steps.backup_restore = {
-    source_db: sourceDb,
+    source_db: cleanPath(sourceDb),
     export_bytes: statSync(exportFile).size,
     export_sha256: exportHash,
     export_integrity: exportIntegrity,
