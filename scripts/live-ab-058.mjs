@@ -139,8 +139,6 @@ function parseSession(lines) {
       if (event.data?.isError === true || event.data?.error !== undefined) current.errors.push('tool')
     } else if (event.type === 'step/end' && event.data?.reason?.kind && event.data.reason.kind !== 'completed') {
       current.errors.push(`step:${event.data.reason.kind}`)
-    } else if (event.type === 'turn/end') {
-      // уже обработан выше
     }
   }
   // tool/call может прийти до turn/start? тогда он потерян — фиксируем как ошибку парсинга.
