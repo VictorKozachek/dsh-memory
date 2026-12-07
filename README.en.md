@@ -267,13 +267,17 @@ after a local/shared store change (debounced). The stable shape is
 `{ schema: 1, generated_at, db_path, namespaces: [...], totals: {...} }` with the
 same fields as `memory_stats` / `dsh-memory metrics` (`entries`, `by_status`,
 `by_author`, `by_source`, `injected/saved/net`, `hit_rate`, `avg/p95`,
-`top_misses` hashes, `quota`). `namespaces` may contain several local rows — one
-per known session workspace (`workspace` field) plus one shared row with
-`scope: "shared"`; changing one workspace does not overwrite the others, tracked
-workspaces are LRU-bounded (64) and cleared on unload. With shared disabled only
-local rows are present. `totals` sums them all; quota stays per store
-(`quota_limit`, `writes_24h`, `quota_remaining`, `quota_reset_at` on each entry)
-and follows the workspace policy, like `memory_stats` (`quotaLimit`/`quotaKey`).
+`top_misses` hashes, `quota`). `namespaces` contains one local row per
+store/namespace (`workspace` field) plus one shared row with `scope: "shared"`.
+Workspaces that share a namespace (and therefore a store) collapse into one row
+whose aliases are listed in `workspaces` (the first one in `workspace`), so
+`totals.entries`/`by_namespace`/`db_bytes` are not doubled. Changing one
+workspace does not overwrite the others, tracked workspaces are LRU-bounded (64)
+and cleared on unload. With shared disabled only local rows are present. `totals`
+sums them all; quota stays per store (`quota_limit`, `writes_24h`,
+`quota_remaining`, `quota_reset_at` on each entry) and follows the workspace
+policy, like `memory_stats` (`quotaLimit`/`quotaKey`); the shared row uses the
+workspace policy and quota key under which shared writes are recorded.
 No entry or query text is exported; `top_misses` carry only `query_hash`. The
 write is atomic (tmp → `fsync` → `rename` → directory `fsync`); the file is
 `0600`, the directory `0700` (including an existing one we own). After
