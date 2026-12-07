@@ -749,3 +749,31 @@ test('host L3 write-back ограничен rate-limit и пишет метри�
   assert.equal(store.database.prepare("SELECT count(*) AS n FROM entries WHERE kind = 'answer'").get().n, 1)
   assert.ok(store.listMetrics({ event: 'write_rate_limited' }).length >= 1)
 })
+
+test('L2-debug: no-llm, пустой поток, stream error, ANSWER', async (t) => {
+  const llm = (chunks) => ({ stream() { return (async function* () { for (const chunk of chunks) yield chunk })() } })
+  const cases = [
+    { name: 'no-llm', options: {}, check: (d) => { assert.equal(d.llm_found, false); assert.equal(d.has_stream, false) } },
+    { name: 'empty', options: { llm: llm([{ type: 'finish', reason: { kind: 'stop' } }]) }, check: (d) => { assert.equal(d.provider_created, true); assert.equal(d.chunk_count, 1); assert.equal(d.text_len, 0); assert.deepEqual(d.finish, ['stop']); assert.equal(d.run_result.includes('пустой ответ'), true) } },
+    { name: 'stream-error', options: { llm: llm([{ type: 'finish', reason: { kind: 'error', failure: { message: 'provider down' } } }]) }, check: (d) => { assert.equal(d.error.message.includes('provider down'), true); assert.deepEqual(d.finish, ['error']) } },
+    { name: 'answer', options: { llm: llm([{ type: 'text-delta', index: 0, text: '391' }, { type: 'finish', reason: { kind: 'stop' } }]) }, check: (d) => { assert.ok(d.text_len > 0); assert.ok(d.run_result.includes('391')) } },
+  ]
+  for (const item of cases) {
+    const { listener, dbDir, namespace } = setupHook(t, {
+      config: { inject: { enabled: false }, cascade: { enabled: true } },
+      ...item.options,
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('17 × 23')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const store = openStore({ dbPath: dbDir, namespace })
+    const debug = store.listMetrics({ event: 'L2-debug' }).at(-1)
+    store.close()
+    assert.ok(debug, `${item.name}: L2-debug не записан`)
+    item.check(debug.payload)
+  }
+})
