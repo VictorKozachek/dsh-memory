@@ -320,6 +320,79 @@ test('createMetricsExporter: таймер/дебаунс получают worksp
   broken.stop()
 })
 
+test('multi-workspace: один store/namespace — одна local-строка, totals не удваиваются', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-metrics-same-ns-'))
+  const store = openStore({ dbPath: root, namespace: 'same', now: () => NOW })
+  t.after(() => {
+    store.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  store.insertEntry({ kind: 'fact', title: 'shared store', text: 'одна запись', status: 'verified', author: 'human', sourcePath: 'docs/a.md' })
+
+  const file = join(root, 'metrics.json')
+  const exporter = createMetricsExporter({
+    config: { db_path: root, metrics_export: { enabled: true, path: file, interval_ms: 60_000, max_age_days: 1 } },
+    storeProvider: () => store,
+    now: () => NOW,
+  })
+  t.after(() => exporter.stop())
+  // Разные воркспейсы с одинаковым basename дают один namespace/store.
+  exporter.track('/a/project')
+  exporter.track('/b/project')
+  assert.equal(exporter.exportNow('/b/project').ok, true)
+
+  const payload = JSON.parse(readFileSync(file, 'utf8'))
+  const locals = payload.namespaces.filter((row) => row.scope === 'local')
+  assert.equal(locals.length, 1, 'один store/namespace не должен давать две local-строки')
+  const local = locals[0]
+  assert.equal(local.namespace, 'same')
+  assert.equal(local.entries, 1)
+  assert.equal(local.workspace, '/a/project')
+  assert.deepEqual(local.workspaces, ['/a/project', '/b/project'], 'воркспейсы-алиасы одного store')
+
+  assert.equal(payload.totals.namespaces, 1)
+  assert.equal(payload.totals.entries, 1, 'entries одного store посчитаны дважды')
+  assert.deepEqual(payload.totals.by_namespace, { same: 1 })
+  assert.equal(payload.totals.db_bytes, local.db_bytes, 'db_bytes одного store посчитан дважды')
+  assert.equal(payload.totals.by_status.verified, 1)
+})
+
+test('quota: shared limit/writes из policy/workspace, как memory_stats', (t) => {
+  const { dir, store } = tempStore(t)
+  seed(store)
+  const shared = openStore({ dbPath: dir, namespace: 'shared', shared: true, now: () => NOW })
+  t.after(() => shared.close())
+  const workspace = '/ws/shared-quota'
+  shared.insertEntry({ kind: 'fact', title: 'shared', text: 'общий факт', status: 'verified', author: 'reviewer' })
+  // Shared-запись пишет квоту под policy/workspace, а не под имя namespace.
+  shared.recordQuotaWrite(workspace, NOW)
+
+  const expected = memoryStats(shared, { now: NOW, quotaLimit: 1, quotaKey: workspace })
+  const file = join(dir, 'metrics-shared-quota.json')
+  const exporter = createMetricsExporter({
+    config: { db_path: dir, metrics_export: { enabled: true, path: file, interval_ms: 60_000 } },
+    storeProvider: () => store,
+    sharedStoreProvider: () => shared,
+    policyProvider: () => ({ quota: { writes_per_day: 1 } }),
+    now: () => NOW,
+  })
+  t.after(() => exporter.stop())
+  assert.equal(exporter.exportNow(workspace).ok, true)
+
+  const payload = JSON.parse(readFileSync(file, 'utf8'))
+  const sharedRow = payload.namespaces.find((row) => row.scope === 'shared')
+  assert.ok(sharedRow !== undefined)
+  assert.equal(sharedRow.quota_limit, 1, 'export взял дефолтные 200 вместо policy')
+  assert.equal(sharedRow.writes_24h, 1)
+  assert.equal(sharedRow.quota_remaining, 0)
+  assert.equal(sharedRow.quota_reset_at, expected.quota_reset_at)
+  assert.deepEqual(withoutScope(sharedRow), expected, 'shared-срез расходится с memoryStats')
+
+  // Тот же контракт у одно-store фасада: quotaKey воркспейса — ключ и для shared.
+  const direct = buildMetricsExport(store, { now: NOW, sharedStore: shared, quotaLimit: 1, quotaKey: workspace })
+  assert.deepEqual(withoutScope(direct.namespaces.find((row) => row.scope === 'shared')), expected)
+})
+
 test('createMetricsExporter: max_age_days=0 — без ротации, а не 7 дней', (t) => {
   const { dir, store } = tempStore(t)
   const file = join(dir, 'metrics.json')

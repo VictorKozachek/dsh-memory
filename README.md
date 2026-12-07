@@ -315,13 +315,17 @@ namespace (entries, injected/saved/net, hit-rate, avg search ms, top misses).
 `{ schema: 1, generated_at, db_path, namespaces: [...], totals: {...} }` —
 те же поля, что у `memory_stats`/`dsh-memory metrics` (`entries`, `by_status`,
 `by_author`, `by_source`, `injected/saved/net`, `hit_rate`, `avg/p95`,
-`top_misses`-хэши, `quota`). Local-строк в `namespaces` может быть несколько —
-по одной на известный воркспейс сессии (поле `workspace`), плюс одна shared со
-`scope: "shared"`; изменение одного воркспейса не затирает остальные, `tracked`
-ограничен LRU (64) и чистится при выгрузке. Если shared выключен, в файле только
-local-строки. `totals` — сумма по всем; квота остаётся per-store (`quota_limit`,
-`writes_24h`, `quota_remaining`, `quota_reset_at` в каждом элементе) и считается
-по policy воркспейса, как в `memory_stats` (`quotaLimit`/`quotaKey`). Текстов
+`top_misses`-хэши, `quota`). Local-строк в `namespaces` — по одной на
+store/namespace (поле `workspace`), плюс одна shared со `scope: "shared"`; если
+несколько воркспейсов с одинаковым namespace делят один store, они дают одну
+строку, а их пути перечислены в `workspaces` (первый — в `workspace`), поэтому
+`totals.entries`/`by_namespace`/`db_bytes` не удваиваются. Изменение одного
+воркспейса не затирает остальные, `tracked` ограничен LRU (64) и чистится при
+выгрузке. Если shared выключен, в файле только local-строки. `totals` — сумма по
+всем; квота остаётся per-store (`quota_limit`, `writes_24h`, `quota_remaining`,
+`quota_reset_at` в каждом элементе) и считается по policy воркспейса, как в
+`memory_stats` (`quotaLimit`/`quotaKey`); для shared-строки берётся policy и
+quota-ключ воркспейса, под которым shared-запись пишет квоту. Текстов
 записей и запросов в файле нет; `top_misses` содержат только `query_hash`.
 Запись атомарная: tmp → `fsync` → `rename` → `fsync` каталога; файл `0600`,
 каталог `0700` (в том числе существующий свой). При превышении `max_age_days`
