@@ -252,7 +252,36 @@ dsh-memory:
     model: ""                                      # overrides the preset model (deepseek-flash)
     max_tokens: 300
     write_back: true                               # L2/L3 answer -> memory_write (draft with a source)
+  metrics_export:
+    enabled: false                                 # periodic metrics snapshot to a file (071)
+    path: ""                                       # empty = <db_path>/metrics.json
+    interval_ms: 60000                             # refresh timer, 60 s
+    max_age_days: 7                                # TTL: old file -> metrics.json.1; 0 = no rotation
 ```
+
+### Periodic metrics export (071)
+
+With `metrics_export.enabled: true` the plugin writes a metrics snapshot to
+`metrics_export.path` (default `<db_path>/metrics.json`) every `interval_ms` and
+after a local/shared store change (debounced). The stable shape is
+`{ schema: 1, generated_at, db_path, namespaces: [...], totals: {...} }` with the
+same fields as `memory_stats` / `dsh-memory metrics` (`entries`, `by_status`,
+`by_author`, `by_source`, `injected/saved/net`, `hit_rate`, `avg/p95`,
+`top_misses` hashes, `quota`). `namespaces` may contain several local rows — one
+per known session workspace (`workspace` field) plus one shared row with
+`scope: "shared"`; changing one workspace does not overwrite the others, tracked
+workspaces are LRU-bounded (64) and cleared on unload. With shared disabled only
+local rows are present. `totals` sums them all; quota stays per store
+(`quota_limit`, `writes_24h`, `quota_remaining`, `quota_reset_at` on each entry)
+and follows the workspace policy, like `memory_stats` (`quotaLimit`/`quotaKey`).
+No entry or query text is exported; `top_misses` carry only `query_hash`. The
+write is atomic (tmp → `fsync` → `rename` → directory `fsync`); the file is
+`0600`, the directory `0700` (including an existing one we own). After
+`max_age_days` the previous file moves to `metrics.json.1`; `0` disables
+rotation. Export failures are logged as `warn` and never break a turn. The
+aggregate can be refreshed manually via `memory.exportMetrics(workspace)`
+(session workspace is required) or `dsh-memory metrics --out FILE`
+(atomic, `0600`).
 
 The `triage` preset is a cascade descriptor (`presets/triage.json`: cheap model,
 `ANSWER | NO_ANSWER` contract, `max_tokens`), not a DSH agent preset: routing is

@@ -284,6 +284,11 @@ dsh-memory:
     model: ""                                      # перекрывает модель пресета (deepseek-flash)
     max_tokens: 300
     write_back: true                               # ответ L2/L3 → memory_write (draft с источником)
+  metrics_export:
+    enabled: false                                 # регулярный экспорт среза в файл (071)
+    path: ""                                       # пусто = <db_path>/metrics.json
+    interval_ms: 60000                             # таймер обновления, 60 с
+    max_age_days: 7                                # TTL: old file -> metrics.json.1; 0 = без ротации
 ```
 
 Переменные окружения: `DSH_MEMORY_DB`, `DSH_MEMORY_INJECT`, `DSH_MEMORY_TOP_K`.
@@ -296,10 +301,34 @@ dsh-memory:
 `doctor --maintain` удаляет stale по TTL и делает VACUUM по порогу.
 `dsh-memory metrics [--json] [--out FILE]` выгружает честный срез по всем
 namespace (entries, injected/saved/net, hit-rate, avg search ms, top misses).
+`--out` пишет атомарно (временный файл → rename) с правами `0600`.
 Каталог `~/.dsh/memory` при открытии закрывается до `0700`, файлы БД — до
 `0600`; БД с режимом `0444` своего uid чинится автоматически, чужая — даёт
 `MemoryAccessError` с кодом `MEMORY_DB_READONLY`. Реальный замер на копии
 `~/.dsh/memory` — [docs/live-memory-retention.md](docs/live-memory-retention.md).
+
+### Регулярный экспорт метрик (071)
+
+`metrics_export.enabled: true` запускает фоновый экспорт среза в
+`metrics_export.path` (по умолчанию `<db_path>/metrics.json`) раз в
+`interval_ms` и после изменения local/shared store (дебаунс). Формат стабилен:
+`{ schema: 1, generated_at, db_path, namespaces: [...], totals: {...} }` —
+те же поля, что у `memory_stats`/`dsh-memory metrics` (`entries`, `by_status`,
+`by_author`, `by_source`, `injected/saved/net`, `hit_rate`, `avg/p95`,
+`top_misses`-хэши, `quota`). Local-строк в `namespaces` может быть несколько —
+по одной на известный воркспейс сессии (поле `workspace`), плюс одна shared со
+`scope: "shared"`; изменение одного воркспейса не затирает остальные, `tracked`
+ограничен LRU (64) и чистится при выгрузке. Если shared выключен, в файле только
+local-строки. `totals` — сумма по всем; квота остаётся per-store (`quota_limit`,
+`writes_24h`, `quota_remaining`, `quota_reset_at` в каждом элементе) и считается
+по policy воркспейса, как в `memory_stats` (`quotaLimit`/`quotaKey`). Текстов
+записей и запросов в файле нет; `top_misses` содержат только `query_hash`.
+Запись атомарная: tmp → `fsync` → `rename` → `fsync` каталога; файл `0600`,
+каталог `0700` (в том числе существующий свой). При превышении `max_age_days`
+прежний файл уезжает в `metrics.json.1`, `0` — без ротации. Ошибка записи —
+только `warn` в лог: ход и store продолжают работать. Агрегат можно обновить
+вручную: `memory.exportMetrics(workspace)` (workspace сессии обязателен) или
+`dsh-memory metrics --out FILE` (атомарно, `0600`).
 
 Пресет `triage` — это дескриптор каскада (`presets/triage.json`: дешёвая модель,
 контракт `ANSWER | NO_ANSWER`, `max_tokens`), а не DSH agent preset: маршрутизацией
