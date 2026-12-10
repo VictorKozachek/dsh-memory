@@ -365,6 +365,11 @@ p95 injection latency with a ~129 MB model cache — see
 uses a temporary DB unless `--db-path` is given; `DSH_MEMORY_DB` does not affect
 `bench`.
 
+Engine comparison (`--compare`) runs with **neutral ranking** (task 073):
+recency, class priority, status weights and the title boost are disabled in the
+comparison run, so it measures the lexical layer itself, not the 056 weights.
+The regular benchmark run (and production search) keeps ranking enabled.
+
 ## Hard L2→L3 router (017)
 
 The experimental `router` flag (off by default) routes a turn after L1: a
