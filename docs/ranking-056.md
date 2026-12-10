@@ -75,7 +75,7 @@ dsh-memory:
 
 ## Тесты
 
-`test/ranking.test.mjs` (17 тестов):
+`test/ranking.test.mjs` (18 тестов):
 
 - свежая запись обгоняет старую при равном bm25;
 - `decisions` выше `cards`; `verified` выше `draft`;
@@ -93,10 +93,11 @@ dsh-memory:
   пересортировал local+shared по убыванию;
 - хук берёт `workspaces.<ns>.inject.top_k`, namespace не наследует чужой override;
 - `memory.search` применяет per-workspace `recency_days` на двух namespace;
+- `searchRole` учитывает глобальный `search.recency_days` и override namespace роли;
 - p95 поиска: ранжирование не дороже базового порядка (`< 100 мс`,
   `ranked ≤ max(2×baseline, baseline + 15 мс)` на 300 записях).
 
-Регресс: `npm test` — 495/495 на Node 25.1.0 (было 478, добавлено 17).
+Регресс: `npm test` — 496/496 на Node 25.1.0 (было 478, добавлено 18).
 
 ## Живой замер AIF-216 (локальный, retrieval-only)
 

@@ -490,6 +490,65 @@ test('memory.search применяет per-workspace recency и не смеши�
   assert.equal(beta[0].id, ids.beta.fresh, 'beta: свежая запись должна быть первой; override alpha не протёк')
 })
 
+test('searchRole применяет search.recency_days и per-workspace override', (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'dsh-memory-ranking-role-'))
+  t.after(() => rmSync(parent, { recursive: true, force: true }))
+  const services = new Map()
+  const ctx = {
+    provide(service, value) { services.set(service, value); return () => services.delete(service) },
+    on() { return () => {} },
+    effect() { return () => {} },
+    logger: { debug() {}, info() {}, warn() {} },
+  }
+  apply(ctx, {
+    db_path: parent,
+    namespace: 'auto',
+    inject: { enabled: false },
+    search: { recency_days: 30 },
+    dispatcher: { enabled: false, shared_namespace: false, roles: [] },
+    workspaces: { 'role-alpha': { search: { recency_days: 0 } } },
+  })
+  const memory = services.get('memory')
+  const role = (name) => ({ name, prompt: `ты ${name}`, model: 'cheap', namespace: `role-${name}`, responsibilities: [name], priority: 10 })
+  const alpha = role('alpha')
+  const beta = role('beta')
+
+  const seed = (subject) => {
+    const store = memory.storeForRole(subject, parent)
+    const old = store.insertEntry({
+      kind: 'doc',
+      title: 'Память',
+      text: 'память проекта на sqlite',
+      status: 'verified',
+      confidence: 1,
+      createdAt: NOW - 365 * DAY_MS,
+      updatedAt: NOW - 365 * DAY_MS,
+      hash: `old-${subject.name}`,
+    })
+    const fresh = store.insertEntry({
+      kind: 'doc',
+      title: 'Память',
+      text: 'память проекта на sqlite',
+      status: 'verified',
+      confidence: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+      hash: `fresh-${subject.name}`,
+    })
+    return { old: old.id, fresh: fresh.id }
+  }
+  seed(alpha)
+  const betaIds = seed(beta)
+
+  const alphaHits = memory.searchRole(alpha, { query: 'память' })
+  assert.equal(alphaHits.length, 2)
+  assert.equal(alphaHits[0].score, alphaHits[1].score, 'override workspaces.role-alpha.recency_days=0 должен отключить декей')
+
+  const betaHits = memory.searchRole(beta, { query: 'память' })
+  assert.equal(betaHits[0].id, betaIds.fresh, 'глобальный search.recency_days=30 действует и для роли')
+  assert.equal(betaHits[1].id, betaIds.old)
+})
+
 test('p95 поиска не растёт: ранжирование не дороже базового порядка', (t) => {
   const store = tempStore(t)
   for (let index = 0; index < 300; index += 1) {
