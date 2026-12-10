@@ -226,7 +226,14 @@ dsh-memory:
   namespace: auto
   db_path: ~/.dsh/memory
   inject: { enabled: true, top_k: 3, token_budget: 600, budget_ms: 500 }
-  search: { default_status: verified, snippet_chars: 300, synonyms: true }
+  search:
+    default_status: verified
+    snippet_chars: 300
+    synonyms: true
+    recency_days: 60                               # recency half-life, 0 disables
+    class_priority: { decisions: 1.2, facts: 1.1, cards: 0.9, doc: 1.0, "code-note": 1.0 }
+  workspaces:                                      # per-namespace override (056)
+    dsh-memory: { inject: { top_k: 5, token_budget: 600 }, search: { recency_days: 45 } }
   index:
     include: ["**/*.md"]
     exclude: [".git/**", "node_modules/**", "target/**", "dist/**", "build/**", "tmp/**", ".cache/**", "worktrees/**", "bench/**", "test/**", "docs/benchmark-*.md"]
@@ -258,6 +265,28 @@ dsh-memory:
     interval_ms: 60000                             # refresh timer, 60 s
     max_age_days: 7                                # TTL: old file -> metrics.json.1; 0 = no rotation
 ```
+
+### Ranking and per-workspace settings (056)
+
+The result order is `base relevance (bm25/RRF) × recency × class × status`; an
+exact (normalised) title match gets a 1.5 boost. Recency is a half-life of
+`search.recency_days` (default 60 days, `0` disables; floored at 0.2 so old docs
+do not vanish) measured from `updated_at`/`created_at`. Default class weights:
+`decisions` 1.2, `facts` 1.1, `cards` 0.9; `doc` and `code-note` stay 1.0.
+Status: `verified` 1.1, `draft` 0.9; `stale` and archived entries never appear.
+With neutral weights the order is exactly the old bm25/RRF one, and hybrid
+channels are unchanged.
+
+`workspaces.<namespace>.inject.top_k/token_budget` and
+`workspaces.<namespace>.search.recency_days/class_priority` override globals for
+that namespace only (one workspace's override never leaks into another). An
+invalid field is ignored with a `warn` and the global value is used. Hard caps:
+`top_k ≤ 10`, `token_budget ≤ 600`; `class_priority` is merged over the global
+map. Injection never exceeds the budget: a `cards` line that does not fit is
+evicted first and its slot is taken by the next-ranked fact/decision from the
+candidate pool; repeat/hit-rate adaptivity is preserved. Design, tests and the
+local AIF-216 measurement:
+[docs/ranking-056.md](docs/ranking-056.md).
 
 ### Periodic metrics export (071)
 

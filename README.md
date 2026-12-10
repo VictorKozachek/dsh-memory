@@ -252,7 +252,14 @@ dsh-memory:
   namespace: auto                                  # auto = имя воркспейса
   db_path: ~/.dsh/memory
   inject: { enabled: true, top_k: 3, token_budget: 600, budget_ms: 500 }
-  search: { default_status: verified, snippet_chars: 300, synonyms: true }
+  search:
+    default_status: verified
+    snippet_chars: 300
+    synonyms: true
+    recency_days: 60                               # half-life recency, 0 = выключить
+    class_priority: { decisions: 1.2, facts: 1.1, cards: 0.9, doc: 1.0, "code-note": 1.0 }
+  workspaces:                                      # per-namespace override (056)
+    dsh-memory: { inject: { top_k: 5, token_budget: 600 }, search: { recency_days: 45 } }
   index:
     include: ["**/*.md"]
     exclude: [".git/**", "node_modules/**", "target/**", "worktrees/**", "dist/**", "build/**", "tmp/**", ".cache/**"]
@@ -292,6 +299,28 @@ dsh-memory:
 ```
 
 Переменные окружения: `DSH_MEMORY_DB`, `DSH_MEMORY_INJECT`, `DSH_MEMORY_TOP_K`.
+
+### Ранжирование и per-workspace настройки (056)
+
+Порядок выдачи — `базовая релевантность (bm25/RRF) × recency × класс × статус`;
+точное совпадение заголовка с запросом даёт буст 1.5. Recency — half-life
+`search.recency_days` (по умолчанию 60 дней, `0` выключает; минимум 0.2, чтобы
+старая документация не исчезала), считается от `updated_at`/`created_at`.
+Классы по умолчанию: `decisions` 1.2, `facts` 1.1, `cards` 0.9; `doc` и
+`code-note` — 1.0. Статус: `verified` 1.1, `draft` 0.9; `stale` и архив в
+выдачу не попадают. Без изменения весов порядок эквивалентен прежнему bm25/RRF,
+гибридные каналы не меняются.
+
+`workspaces.<namespace>.inject.top_k/token_budget` и
+`workspaces.<namespace>.search.recency_days/class_priority` перекрывают
+глобальные значения только для своего namespace (override одного воркспейса не
+протекает в другой). Невалидное поле игнорируется с `warn` и остаётся
+глобальное значение. Жёсткие потолки: `top_k ≤ 10`, `token_budget ≤ 600`;
+`class_priority` мержится с глобальной картой. Инъекция не превышает бюджет:
+не влезающая в бюджет `cards`-строка вытесняется первой, а её место занимает
+следующий по рангу факт/решение из пула кандидатов; адаптивность по
+повтору/hit-rate сохранена. Подробности, тесты и локальный замер AIF-216 —
+[docs/ranking-056.md](docs/ranking-056.md).
 
 Инъекция дедуплицируется по hash блока в последних сообщениях сессии; повтор
 вопроса/высокий hit-rate уменьшают top-k и сниппет, жёсткий потолок — 600
