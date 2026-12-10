@@ -57,7 +57,14 @@ test('дефолты повторяют блок dsh-memory из README', () => 
   assert.equal(config.namespace, 'auto')
   assert.equal(config.db_path, '~/.dsh/memory')
   assert.deepEqual(config.inject, { enabled: true, top_k: 3, token_budget: 600, budget_ms: 500 })
-  assert.deepEqual(config.search, { default_status: 'verified', snippet_chars: 300, synonyms: true })
+  assert.deepEqual(config.search, {
+    default_status: 'verified',
+    snippet_chars: 300,
+    synonyms: true,
+    recency_days: 60,
+    class_priority: { decisions: 1.2, facts: 1.1, cards: 0.9, doc: 1, 'code-note': 1 },
+  })
+  assert.deepEqual(config.workspaces, {})
   assert.deepEqual(config.index, {
     include: ['**/*.md'],
     exclude: ['.git/**', 'node_modules/**', 'target/**', 'worktrees/**', 'dist/**', 'build/**', 'tmp/**', '.cache/**'],
