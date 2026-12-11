@@ -849,6 +849,212 @@ test('составной запрос с известным вопросом в 
   assert.equal(text.trim(), 'via-L2')
 })
 
+test('L1-ответ отдаётся полным текстом записи, а не сниппетом (078)', async (t) => {
+  // Ревью: searchMemory возвращает сниппет (≤300 символов, пробелы схлопнуты) —
+  // многострочный ответ-скрипт в нём ломался. На L1-answer пути (077) в ход
+  // должен уходить ровно entry.text.
+  const question = 'Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений'
+  // Скрипт длиннее сниппет-лимита (300 символов) и многострочный: сниппет его
+  // гарантированно испортил бы.
+  const script = [
+    '```python',
+    'import csv',
+    'import sys',
+    '',
+    'def total_of(path: str) -> float:',
+    '    total = 0.0',
+    '    with open(path, newline="", encoding="utf-8") as handle:',
+    '        reader = csv.DictReader(handle)',
+    '        for row in reader:',
+    '            value = (row.get("amount") or "").strip()',
+    '            if value:',
+    '                total += float(value)',
+    '    return total',
+    '',
+    'if __name__ == "__main__":',
+    '    print(total_of(sys.argv[1] if len(sys.argv) > 1 else "data.csv"))',
+    '```',
+  ].join('\n')
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', title: question, text: script, status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { throw new Error('L2 не должен вызываться на exact/prefix-ответе') } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 1, 'инъекция [memory] остаётся')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => (async function* () {})())) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, script, 'в ход уходит полный текст записи')
+  assert.ok(text.includes('\n'), 'переводы строк сохранены')
+  assert.ok(text.length > 300, `длина ${text.length} должна быть больше сниппет-лимита`)
+})
+
+test('парафраз: verified-ответ уходит кандидатом в L2, L2 подтверждает — L3 не вызван (078)', async (t) => {
+  // Режим b: молча из L1 отдаём только exact/prefix (077). Похожий кандидат
+  // уходит в L2 как подсказка, решение — за L2; иначе можно вернуть ответ на
+  // другую задачу (сортировка vs суммирование).
+  const original = 'Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений. Ответь только кодом, без пояснений и без использования инструментов.'
+  const script = '```python\nimport csv\nprint("sum")\n```'
+  const paraphrase = 'Сделай минимальный Python-скрипт, который читает CSV и суммирует значения из колонки amount. Ответь только кодом, без пояснений и без инструментов.'
+  const seen = []
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', title: original, text: script, status: 'verified', sourceRef: 'cascade:L3', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: (input) => { seen.push(input); return { answer: `ANSWER: ${script}`, tokensSavedEstimate: 12 } } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(paraphrase)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(seen.length, 1, 'L2 вызывается, а не молчит')
+  assert.match(String(seen[0]?.hint ?? ''), /import csv/u, 'кандидат из L1 передан в L2')
+  assert.equal(decision.messages.length, 1, 'инъекция [memory] остаётся')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let l3Calls = 0
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(paraphrase)] }, () => { l3Calls += 1; return (async function* () {})() })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, script, 'L2 подтвердил кандидата — ответ уходит в ход')
+  assert.equal(l3Calls, 0, 'L3 не нужен: L2 ответил')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const route = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2')
+  assert.ok(route, 'route L2 должен быть записан')
+})
+
+test('другая задача: кандидат передан L2, но ответ берётся из L2, а не из кандидата (078)', async (t) => {
+  const original = 'Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений. Ответь только кодом, без пояснений и без использования инструментов.'
+  const sumScript = '```python\nimport csv\ntotal = 0\n```'
+  const sortScript = '```python\nimport csv\nrows = sorted(rows, reverse=True)\n```'
+  const sortQuestion = 'Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и СОРТИРУЕТ строки по убыванию значений. Ответь только кодом, без пояснений и без инструментов.'
+  const seen = []
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', title: original, text: sumScript, status: 'verified', sourceRef: 'cascade:L3', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: (input) => { seen.push(input); return { answer: `ANSWER: ${sortScript}`, tokensSavedEstimate: 10 } } },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(sortQuestion)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(seen.length, 1)
+  assert.match(String(seen[0]?.hint ?? ''), /total = 0/u, 'кандидат-суммирование всё же передан как подсказка')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(sortQuestion)] }, () => (async function* () {})())) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, sortScript, 'в ход уходит ответ L2 про сортировку, а не кандидат')
+  assert.ok(!text.includes('total = 0'))
+})
+
+test('без verified-ответа кандидат в L2 не передаётся (078)', async (t) => {
+  const seen = []
+  const { listener, dbDir } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: (input) => { seen.push(input); return 'NO_ANSWER' } },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(seen.length, 1, 'контекст без ответа → L2')
+  assert.ok(!seen[0].hint, `hint не должен передаваться: ${JSON.stringify(seen[0].hint)}`)
+})
+
+test('cascade.timeout_ms пробрасывается в L2: зависший поток не держит ход 15 с (078)', async (t) => {
+  const hanging = {
+    stream() {
+      return (async function* stream() {
+        await new Promise(() => {}) // поток, который никогда не завершится
+      })()
+    },
+  }
+  const { listener, dbDir, namespace } = setupHook(t, {
+    entries: [],
+    config: { cascade: { enabled: true, timeout_ms: 40 } },
+    llm: hanging,
+  })
+  const started = Date.now()
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('вопрос без памяти')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < 2_000, `должен сработать cascade.timeout_ms, а не дефолт 15 с: ${elapsed} мс`)
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.match(String(attempt.payload.reason), /мс/u, `reason: ${attempt.payload.reason}`)
+})
+
+test('L2 finish=max-tokens: не ANSWER, fallback L3 без bad draft (078)', async (t) => {
+  const question = 'Напиши простой Python-скрипт, который читает CSV с колонкой amount и печатает сумму.'
+  const partial = '```python\nimport csv\n'
+  const llm = {
+    stream() {
+      return (async function* stream() {
+        // Обрезанный «ответ», который раньше принимался за ANSWER и писал draft.
+        yield { type: 'text-delta', index: 0, text: 'ANSWER: import csv' }
+        yield { type: 'finish', reason: { kind: 'max-tokens' } }
+      })()
+    },
+  }
+  const { ctx, listener, dbDir, namespace } = setupHook(t, { entries: [], config: { cascade: { enabled: true } }, llm })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 0, 'памяти нет — инъекции нет')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let l3Calls = 0
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => {
+    l3Calls += 1
+    return (async function* () {
+      yield { type: 'text-delta', index: 0, text: '```python\nimport csv\nprint("full")\n```' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })()
+  })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(l3Calls, 1, 'обрезанный L2 → host L3')
+  assert.match(text, /full/u, 'ход получает полный ответ L3')
+  assert.ok(!text.includes('ANSWER: import csv'))
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const l2Drafts = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L2'").all()
+  assert.equal(l2Drafts.length, 0, 'по обрезанному ответу bad draft не пишется')
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.match(attempt.payload.reason, /max-tokens/u, `reason: ${attempt.payload.reason}`)
+  assert.equal(attempt.payload.parsed_status, 'ERROR')
+})
+
 test('L1 содержит verified-answer, но запрос другой → L2 вызывается (077)', async (t) => {
   let calls = 0
   const { listener, dbDir } = setupHook(t, {

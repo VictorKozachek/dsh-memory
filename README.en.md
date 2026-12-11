@@ -129,6 +129,19 @@ not silence L2/L3 with a partial answer; titles shorter than 12 characters never
 match by containment (077). Plain docs/facts go through L2 after injection;
 `NO_ANSWER`/error hands the turn to L3.
 
+A lexically similar verified answer is **never returned silently**: it may answer a
+different task (sorting vs summing), so L1 answers without L2 only on an
+exact/prefix title match (077); a merely similar candidate is passed to L2 as a
+hint and L2 decides whether it answers the question (same task, language and
+format) — otherwise L2 answers itself or replies `NO_ANSWER` → L3 (078, "L2 with
+a candidate" mode). An L2 answer whose finish is `max-tokens` (also `tool-calls`
+or any non-`stop`) is **incomplete**: it is not accepted as `ANSWER`, no draft is
+written for it, and the turn falls back to L3. The L2 budget is
+`cascade.max_tokens` (default 800) so code answers fit instead of degrading to L3;
+the L2 timeout is `cascade.timeout_ms` (default 15000: a code answer with a
+candidate takes 3–4.5 s, and a 5 s cap produced a provider-error plus wasted
+latency).
+
 L2 diagnostics (`L2-attempt`/`L2-debug`) distinguish `not-attempted` from
 `no-answer`: when the cascade's own L1 search finds the answer, L2 is not called
 and this shows as `not-attempted`/`attempted:false` rather than an empty stream.
@@ -274,7 +287,8 @@ dsh-memory:
     enabled: false                                 # soft cascade L1 -> L2 (triage) -> L3
     preset: triage                                 # presets/triage.json: cheap model, ANSWER | NO_ANSWER
     model: ""                                      # overrides the preset model (deepseek-flash)
-    max_tokens: 300
+    max_tokens: 800                                # truncation (finish=max-tokens) = incomplete -> L3
+    timeout_ms: 15000                              # one L2 call timeout (078)
     write_back: true                               # L2/L3 answer -> memory_write (draft with a source)
   metrics_export:
     enabled: false                                 # periodic metrics snapshot to a file (071)

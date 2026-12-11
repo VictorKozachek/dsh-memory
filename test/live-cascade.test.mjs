@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { loadCascadePreset, runCascade } from '../lib/cascade.js'
-import { createLlmL2Provider } from '../lib/llm-cascade.js'
+import { CASCADE_L2_TIMEOUT_MS, createLlmL2Provider } from '../lib/llm-cascade.js'
 import { openStore } from '../lib/store.js'
 
 /** Хранилище на временном каталоге. */
@@ -56,6 +56,52 @@ test('L2 provider собирает ANSWER из host stream и оценивает
   assert.equal(calls[0].provider, PRESET.provider)
   assert.equal(calls[0].model, PRESET.model)
   assert.equal(calls[0].maxTokens, PRESET.maxTokens)
+})
+
+test('дефолтный таймаут L2 — 15 с: кодовый ответ с кандидатом успевает (078)', () => {
+  assert.ok(CASCADE_L2_TIMEOUT_MS >= 10_000, `дефолт ${CASCADE_L2_TIMEOUT_MS} мс слишком узкий для кодовых ответов`)
+})
+
+test('hint: кандидат из L1 попадает в промпт L2 (078)', async () => {
+  const calls = []
+  const provider = createLlmL2Provider({
+    llm: fakeLlm([
+      { type: 'text-delta', index: 0, text: 'ANSWER: ok' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ], calls),
+  })
+  await provider({ query: 'напиши скрипт', preset: PRESET, hint: 'КАНДИДАТ-ТЕКСТ' })
+  const prompt = calls[0].messages[0].content[0].text
+  assert.match(prompt, /Кандидат: КАНДИДАТ-ТЕКСТ/u, 'кандидат должен быть в промпте')
+  assert.match(prompt, /другую задачу/u, 'L2 должен быть предупреждён про другую задачу')
+
+  calls.length = 0
+  await provider({ query: 'напиши скрипт', preset: PRESET })
+  assert.doesNotMatch(calls[0].messages[0].content[0].text, /Кандидат:/u, 'без hint блока кандидата нет')
+})
+
+test('finish=max-tokens: обрезанный ответ не принимается как ANSWER (078)', async () => {
+  const provider = createLlmL2Provider({
+    llm: fakeLlm([
+      { type: 'text-delta', index: 0, text: 'ANSWER: import csv' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ]),
+  })
+  await assert.rejects(
+    () => provider({ query: 'напиши скрипт', preset: PRESET }),
+    /max-tokens/u,
+    'обрезанный поток должен считаться ошибкой, а не ответом',
+  )
+})
+
+test('finish=tool-calls: без текстового ANSWER — тоже ошибка (078)', async () => {
+  const provider = createLlmL2Provider({
+    llm: fakeLlm([
+      { type: 'text-delta', index: 0, text: 'ANSWER: частично' },
+      { type: 'finish', reason: { kind: 'tool-calls' } },
+    ]),
+  })
+  await assert.rejects(() => provider({ query: 'напиши скрипт', preset: PRESET }), /tool-calls/u)
 })
 
 test('ANSWER → L2 без L3 и draft; NO_ANSWER → host L3 без draft', async (t) => {

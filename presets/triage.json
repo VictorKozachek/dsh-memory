@@ -9,6 +9,6 @@
   },
   "provider": "deepseek-official",
   "model": "deepseek-flash",
-  "maxTokens": 300,
+  "maxTokens": 800,
   "temperature": 0
 }

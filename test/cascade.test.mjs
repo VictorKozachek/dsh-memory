@@ -51,7 +51,7 @@ test('пресет triage описан и перекрывается конфи�
   assert.equal(preset.layer, 'L2')
   assert.deepEqual(preset.contract, { answer: 'ANSWER', noAnswer: 'NO_ANSWER' })
   assert.equal(preset.model, 'deepseek-flash')
-  assert.equal(preset.maxTokens, 300)
+  assert.equal(preset.maxTokens, 800)
   assert.equal(typeof preset.provider, 'string')
 
   const resolved = resolveCascade({ cascade: { enabled: true, model: 'cheap-model', max_tokens: 120 } })
@@ -65,7 +65,8 @@ test('пресет triage описан и перекрывается конфи�
     enabled: false,
     preset: 'triage',
     model: '',
-    max_tokens: 300,
+    max_tokens: 800,
+    timeout_ms: 15_000,
     write_back: true,
   })
 })
