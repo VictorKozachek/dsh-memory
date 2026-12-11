@@ -118,6 +118,12 @@ model (L3). An L2/L3
 answer is distilled back into memory as a `draft` with a source (write-back);
 `verified` is set only by confirmation (006/013).
 
+L2 diagnostics (`L2-attempt`/`L2-debug`) distinguish `not-attempted` from
+`no-answer`: when the cascade's own L1 search finds the answer, L2 is not called
+and this shows as `not-attempted`/`attempted:false` rather than an empty stream.
+Live L2 check without restarting DSH: `node scripts/l2-live-probe.mjs` (profile
+providers/models, a real `llm.stream`, the 17×23 hook path).
+
 **Verified knowledge only.** Write-back is gated: a distilled answer is stored as
 `draft` with `confidence ≤ 0.6` (model write-back must pass an
 `cascade:*`/`model*`/`triage*` `author`) and becomes `verified` only through

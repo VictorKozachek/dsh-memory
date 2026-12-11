@@ -679,6 +679,41 @@ test('inject off + cascade on NO_ANSWER: L2-attempt no-answer, L3 host', async (
   assert.ok(ctx.listeners.some((item) => item.event === 'agent/assistant-stream'))
 })
 
+test('cascade L1 hit: L2 не вызывается, diagnostics это показывают (не «пустой поток»)', async (t) => {
+  // Ровно живой случай 051/074: инъекция блока не дала (inject off или бюджет),
+  // а собственный L1-поиск каскада нашёл запись — runCascade возвращает L1 и
+  // L2 не вызывается. Такой исход не должен выглядеть как NO_ANSWER/пустой поток.
+  let calls = 0
+  const { listener, dbDir, namespace } = setupHook(t, {
+    config: { inject: { enabled: false }, cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: 42', tokensSavedEstimate: 3 } } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 3,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 0, 'L2 не должен вызываться: L1 каскада нашёл запись')
+  assert.equal(decision.messages.length, 0, 'L2-ответа нет: ход уходит на host L3')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.ok(attempt, 'L2-attempt должен быть записан')
+  assert.equal(attempt.payload.reason, 'not-attempted', 'не NO_ANSWER: L2 не пытался')
+  assert.equal(attempt.payload.parsed_status, 'NOT_ATTEMPTED')
+  assert.equal(attempt.payload.raw, '')
+  const debug = store.listMetrics({ event: 'L2-debug' }).at(-1)
+  assert.ok(debug, 'L2-debug должен быть записан')
+  assert.equal(debug.payload.attempted, false, 'debug должен явно говорить, что L2 не вызывали')
+  assert.equal(debug.payload.layer, 'L1')
+  assert.equal(debug.payload.reason, 'not-attempted')
+  assert.equal(debug.payload.chunk_count, 0)
+  assert.deepEqual(debug.payload.finish, [])
+  assert.match(debug.payload.run_result, /"layer":"L1"/u, 'run_result фиксирует L1-хит каскада')
+})
+
 test('L2-attempt: raw/parsed_status, мягкий ответ без маркера и пусто→error', async (t) => {
   const cases = [
     { l2: () => '391', reason: 'answer', status: 'ANSWER', raw: '391' },
