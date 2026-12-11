@@ -784,6 +784,63 @@ test('cascade: пустая память → L2 вызывается; NO_ANSWER/
   }
 })
 
+test('L1-инъекция содержит verified-ответ → L2 не вызывается (077)', async (t) => {
+  // Живой 21:44: запрос длиннее сохранённого заголовка answer (write-back
+  // усекает заголовок), поэтому Q&A-канал обязан сравнивать и в обратную
+  // сторону. Ответ уже в L1 — L2 не нужен.
+  const longPrompt = 'Ответь коротко на вопрос: сколько будет 1234 × 5678? Не используй инструменты, не читай файлы; ответь одним числом.'
+  const title = `${longPrompt.slice(0, 60)}…`
+  let l2Calls = 0
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', title, text: '7006652', status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { l2Calls += 1; return { answer: 'ANSWER: 7006652', tokensSavedEstimate: 5 } } },
+  })
+  const question = `${longPrompt} You are an agent.`
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(l2Calls, 0, 'verified-ответ уже в L1 — L2 лишний')
+  assert.equal(decision.messages.length, 1, 'инъекция [memory] с ответом')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let l3Calls = 0
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { l3Calls += 1; return (async function* () {})() })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text.trim(), '7006652', 'ответ L1 уходит в ход')
+  assert.equal(l3Calls, 0, 'L1-ответ экономит L3')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.equal(attempt.payload.reason, 'not-attempted')
+  assert.equal(attempt.payload.parsed_status, 'NOT_ATTEMPTED')
+})
+
+test('L1 содержит verified-answer, но запрос другой → L2 вызывается (077)', async (t) => {
+  let calls = 0
+  const { listener, dbDir } = setupHook(t, {
+    entries: [
+      { kind: 'answer', title: 'сколько будет 1234 × 5678?', text: '7006652', createdAt: Date.now(), updatedAt: Date.now() },
+      { title: 'Память проекта', text: 'память проекта хранит проверенные знания', sourcePath: 'docs/memory.md' },
+    ],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return 'NO_ANSWER' } },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'чужой answer не глушит L2: контекст без релевантного ответа → L2')
+})
+
 test('verify переводит cascade-ответ в L1: draft не виден, verified обходит L2', async (t) => {
   // 076: verified-ответ каскада должен переиспользоваться L1. Draft по умолчанию
   // не находится (status=verified), после memory_verify — находится и обходит L2.
