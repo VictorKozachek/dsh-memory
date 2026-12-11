@@ -55,11 +55,20 @@ finish=[], error=null` — нетронутые дефолты диагност�
 - регресс-тест: `cascade L1 hit: L2 не вызывается, diagnostics это показывают`.
 
 Живое воспроизведение самого случая 051 — шаг 4 в `scripts/l2-live-probe.mjs`:
-память с записью «память проекта», блок инъекции пуст (inject off), L2-провайдер —
-шпион. Итог: провайдер вызван 0 раз, `L2-attempt {reason:"not-attempted",
-parsed_status:"NOT_ATTEMPTED"}`, `L2-debug {attempted:false, layer:"L1",
-chunk_count:0}`, `run_result` с L1-хитом — ровно то, что раньше читалось как
-«пустой поток».
+память с **verified-ответом** «память проекта», блок инъекции пуст (inject off),
+L2-провайдер — шпион. Итог: провайдер вызван 0 раз, `L2-attempt
+{reason:"not-attempted", parsed_status:"NOT_ATTEMPTED"}`, `L2-debug
+{attempted:false, layer:"L1", reason:"l1-answer", chunk_count:0}`, `run_result`
+с L1-ответом — ровно то, что раньше читалось как «пустой поток».
+
+**Уточнение 075:** L1-ответом считается только verified-запись `kind=answer`.
+Обычные docs/facts — контекстная инъекция, и после неё L2 теперь вызывается
+(карточка 075): раньше `result.block !== null` вообще отключал каскад, поэтому
+L2 не вызывался почти никогда. Шаг 5 пробы:
+shared-контекст `[memory]` + уникальный вопрос «сколько будет 841 умножить на
+37 в проекте dsh-memory?» → `L2-attempt {reason:"answer", raw:"ANSWER: 31117"}`,
+`route L2`, `L2-debug {attempted:true, chunk_count:222, finish:["stop"]}`,
+`llm/stream` отдаёт «31117», L3 не вызывается.
 
 ## Почему это не падение плагина
 

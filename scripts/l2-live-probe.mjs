@@ -12,7 +12,10 @@
  *      ANSWER уходит в ход как assistant-поток, L3 не вызывается;
  *   4. воспроизводит живой случай 051: собственный L1-поиск каскада находит
  *      запись при пустом блоке инъекции — L2 не вызывается, а диагностика
- *      показывает `not-attempted`/`attempted:false` (а не «пустой поток»).
+ *      показывает `not-attempted`/`attempted:false` (а не «пустой поток»);
+ *   5. shared-инъекция как контекст (без готового ответа) + уникальный
+ *      арифметический вопрос → L2 вызывается и отвечает, L3 не вызывается
+ *      (задача 075).
  *
  * Запуск из корня репозитория (DSH запускать/перезапускать не нужно — композиция
  * живёт в этом процессе):
@@ -140,14 +143,13 @@ store.close()
 console.log('  routes:', JSON.stringify(routes).slice(0, 900))
 console.log('  L2-debug:', JSON.stringify(debugRow?.payload))
 hook?.close?.()
-await root.fiber.dispose()
 rmSync(dbDir, { recursive: true, force: true })
 
 // 4. Живой случай 051/074: собственный L1 каскада находит запись → L2 не вызван.
 console.log('\n== 4. hook: L1-хит каскада → not-attempted (без вызова L2) ==')
 const l1Dir = mkdtempSync(join(tmpdir(), 'dsh-memory-l1-probe-'))
 const l1Store = openStore({ dbPath: l1Dir, namespace: 'probe-l1' })
-l1Store.insertEntry({ kind: 'fact', title: 'Память проекта', text: 'память проекта — долговременное хранилище знаний', status: 'verified', confidence: 1, sourcePath: 'docs/memory.md' })
+l1Store.insertEntry({ kind: 'answer', title: 'Память проекта', text: 'память проекта — долговременное хранилище знаний', status: 'verified', confidence: 1, sourcePath: 'docs/memory.md' })
 l1Store.close()
 const l1Listeners = []
 let l1Calls = 0
@@ -182,6 +184,82 @@ console.log(`  L2-провайдер вызван: ${l1Calls} (ожидаетс�
 console.log('  L2-attempt:', JSON.stringify(l1Attempt))
 console.log('  L2-debug:', JSON.stringify(l1Debug))
 
+// 5. Задача 075: shared-инъекция — контекст, а не ответ → L2 обязан вызваться.
+console.log('\n== 5. hook: shared-контекст + уникальный вопрос → L2 ANSWER ==')
+console.log('  providers before step5:', JSON.stringify(llm.listProviders()))
+const sharedDir = mkdtempSync(join(tmpdir(), 'dsh-memory-shared-probe-'))
+const sharedStore = openStore({ dbPath: sharedDir, namespace: 'shared' })
+sharedStore.insertEntry({
+  kind: 'fact',
+  title: 'Shared memory smoke',
+  text: 'этот факт записан из воркспейса dsh-memory и находится из другого воркспейса через shared.db; документы проекта в shared не попадают',
+  status: 'verified',
+  confidence: 1,
+  sourceRef: 'session:shared-smoke-2026-12-04',
+})
+const localDir = mkdtempSync(join(tmpdir(), 'dsh-memory-local-probe-'))
+const sharedListeners = []
+const sharedCtx = {
+  on(event, handler, options) { sharedListeners.push({ event, handler, options }); return () => {} },
+  effect() { return () => {} },
+  get(name) { return name === 'llm' ? llm : undefined },
+  emit() {},
+  logger: { debug() {}, info() {}, warn() {}, error() {} },
+}
+const sharedHook = registerMemoryInjection(sharedCtx, {
+  config: {
+    db_path: localDir,
+    namespace: 'probe-shared',
+    inject: { enabled: true },
+    search: { snippet_chars: 300 },
+    cascade: { enabled: true },
+    shared: { enabled: true, inject: true, kinds: ['fact', 'decision'], require_verified: true },
+  },
+  env: {},
+  sharedStoreFor: () => sharedStore,
+})
+const uniqueQuestion = 'сколько будет 841 умножить на 37 в проекте dsh-memory?'
+const sharedPreStep = sharedListeners.find((item) => item.event === PRE_STEP_EVENT)
+const sharedStream = sharedListeners.find((item) => item.event === 'llm/stream')
+const sharedStarted = Date.now()
+const sharedDecision = await sharedPreStep.handler({
+  agent: { session: { header: { cwd: localDir }, events: [] } },
+  messages: [userMessage(uniqueQuestion)],
+  turn: 1,
+  step: 1,
+  signal: { aborted: false },
+}, async () => ({ kind: 'enter', messages: [] }))
+const injected = sharedDecision.messages.map((message) => message.content?.[0]?.text ?? '').join('\n')
+console.log(`  pre-step: ${Date.now() - sharedStarted} мс, messages=${sharedDecision.messages.length}, injected=${JSON.stringify(injected.slice(0, 160))}`)
+let sharedL3 = 0
+let sharedText = ''
+for await (const chunk of sharedStream.handler({ messages: [userMessage(uniqueQuestion)] }, () => { sharedL3 += 1; return (async function* () {})() })) {
+  if (chunk.type === 'text-delta') sharedText += chunk.text
+}
+console.log(`  llm/stream: text=${JSON.stringify(sharedText)} l3Calls=${sharedL3}`)
+const sharedStore2 = openStore({ dbPath: localDir, namespace: 'probe-shared' })
+const sharedAttempt = sharedStore2.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')?.payload
+const sharedRoute = sharedStore2.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2')?.payload
+const sharedDebug = sharedStore2.listMetrics({ event: 'L2-debug' }).at(-1)?.payload
+const sharedSearch = sharedStore2.listMetrics({ event: 'search' }).at(-1)?.payload
+sharedStore2.close()
+const sharedOk = sharedDecision.messages.length > 0
+  && /\[memory\]/u.test(injected)
+  && sharedAttempt?.reason === 'answer'
+  && sharedRoute !== undefined
+  && sharedL3 === 0
+  && sharedDebug?.attempted === true
+  && Number(sharedDebug?.chunk_count) > 0
+  && /\d/u.test(sharedText)
+console.log('  L2-attempt:', JSON.stringify(sharedAttempt))
+console.log('  L2 route:', JSON.stringify(sharedRoute))
+console.log('  L2-debug:', JSON.stringify(sharedDebug))
+console.log('  search:', JSON.stringify(sharedSearch))
+sharedHook?.close?.()
+sharedStore.close()
+rmSync(sharedDir, { recursive: true, force: true })
+rmSync(localDir, { recursive: true, force: true })
+
 const ok = text.trim() === '391'
   && l3Calls === 0
   && routes.some((payload) => payload.layer === 'L2' && payload.reason === 'triage answer')
@@ -190,5 +268,7 @@ const ok = text.trim() === '391'
   && l1Attempt?.parsed_status === 'NOT_ATTEMPTED'
   && l1Debug?.attempted === false
   && l1Debug?.layer === 'L1'
-console.log(`\nИТОГ: ${ok ? 'PASS — L2 ответил 391, L3 не вызывался' : 'FAIL — см. вывод выше'}`)
+  && sharedOk
+console.log(`\nИТОГ: ${ok ? 'PASS — L2 отвечает (391 и shared-контекст), L3 не вызывался; L1-ответ и not-attempted различаются' : 'FAIL — см. вывод выше'}`)
+await root.fiber.dispose()
 process.exit(ok ? 0 : 1)

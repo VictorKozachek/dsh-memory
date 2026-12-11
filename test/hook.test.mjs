@@ -679,13 +679,14 @@ test('inject off + cascade on NO_ANSWER: L2-attempt no-answer, L3 host', async (
   assert.ok(ctx.listeners.some((item) => item.event === 'agent/assistant-stream'))
 })
 
-test('cascade L1 hit: L2 не вызывается, diagnostics это показывают (не «пустой поток»)', async (t) => {
-  // Ровно живой случай 051/074: инъекция блока не дала (inject off или бюджет),
-  // а собственный L1-поиск каскада нашёл запись — runCascade возвращает L1 и
-  // L2 не вызывается. Такой исход не должен выглядеть как NO_ANSWER/пустой поток.
+test('L1 answer (verified answer) + cascade: L2 не вызывается, ответ доставлен, L3 не вызван', async (t) => {
+  // 075: L1-ответ — это verified-запись kind=answer. Она обходит L2 (как и в
+  // runCascade) и экономит L3: ответ уходит в ход как assistant-поток.
   let calls = 0
-  const { listener, dbDir, namespace } = setupHook(t, {
-    config: { inject: { enabled: false }, cascade: { enabled: true } },
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    // Свежий updated_at: у verified-ответов TTL 30 дней, а seedStore ставит NOW=2026-11-09.
+    entries: [{ kind: 'answer', title: 'Память проекта', text: 'память проекта — долговременное хранилище знаний', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
     cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: 42', tokensSavedEstimate: 3 } } },
   })
   const decision = await runHook(listener, {
@@ -695,8 +696,17 @@ test('cascade L1 hit: L2 не вызывается, diagnostics это пока�
     step: 1,
     signal: { aborted: false },
   })
-  assert.equal(calls, 0, 'L2 не должен вызываться: L1 каскада нашёл запись')
-  assert.equal(decision.messages.length, 0, 'L2-ответа нет: ход уходит на host L3')
+  assert.equal(calls, 0, 'L1-ответ не должен звать L2')
+  assert.equal(decision.messages.length, 1, 'контекстная инъекция [memory] остаётся в ходе')
+  // L1-ответ уходит как assistant-поток, L3 не вызывается.
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let l3Calls = 0
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('память проекта')] }, () => { l3Calls += 1; return (async function* () {})() })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.match(text, /память проекта/u)
+  assert.equal(l3Calls, 0, 'L1-ответ экономит L3')
   const store = openStore({ dbPath: dbDir, namespace })
   t.after(() => store.close())
   const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
@@ -708,10 +718,70 @@ test('cascade L1 hit: L2 не вызывается, diagnostics это пока�
   assert.ok(debug, 'L2-debug должен быть записан')
   assert.equal(debug.payload.attempted, false, 'debug должен явно говорить, что L2 не вызывали')
   assert.equal(debug.payload.layer, 'L1')
-  assert.equal(debug.payload.reason, 'not-attempted')
+  assert.equal(debug.payload.reason, 'l1-answer')
   assert.equal(debug.payload.chunk_count, 0)
   assert.deepEqual(debug.payload.finish, [])
-  assert.match(debug.payload.run_result, /"layer":"L1"/u, 'run_result фиксирует L1-хит каскада')
+  assert.match(debug.payload.run_result, /"layer":"L1"/u, 'run_result фиксирует L1-ответ каскада')
+})
+
+test('cascade: контекстная инъекция без ответа → L2 вызывается, инъекция остаётся, L3 не вызван', async (t) => {
+  // 075: [memory]-блок — контекст, а не L1-ответ. Раньше cascade вообще не
+  // запускался при result.block !== null; теперь L2 обязан вызываться.
+  let calls = 0
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: 42', tokensSavedEstimate: 4 } } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('память проекта')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'L2 должен вызываться при контекстной инъекции без готового ответа')
+  assert.equal(decision.messages.length, 1, 'инъекция [memory] остаётся в ходе')
+  assert.match(decision.messages[0].content[0].text, /^\[memory\] /u)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let l3Calls = 0
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('память проекта')] }, () => { l3Calls += 1; return (async function* () {})() })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, '42')
+  assert.equal(l3Calls, 0, 'L2 ANSWER не должен пускать ход в L3')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.equal(attempt.payload.reason, 'answer')
+  assert.equal(attempt.payload.parsed_status, 'ANSWER')
+})
+
+test('cascade: пустая память → L2 вызывается; NO_ANSWER/ошибка → host L3', async (t) => {
+  for (const l2 of [() => 'NO_ANSWER', () => { throw new Error('down') }]) {
+    let calls = 0
+    const { ctx, listener, dbDir } = setupHook(t, {
+      entries: [],
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2: () => { calls += 1; return l2() } },
+    })
+    const decision = await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('вопрос без памяти')],
+      turn: 5,
+      step: 1,
+      signal: { aborted: false },
+    })
+    assert.equal(calls, 1, 'L2 должен вызываться при пустой памяти')
+    assert.equal(decision.messages.length, 0, 'инъекции нет — сообщений нет')
+    // L2 не ответил: ход отдан host L3 (next вызывается).
+    const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+    let l3Calls = 0
+    for await (const chunk of stream.handler({ messages: [userMessage('вопрос без памяти')] }, () => { l3Calls += 1; return (async function* () {})() })) {
+      assert.ok(chunk)
+    }
+    assert.equal(l3Calls, 1, 'без L2-ответа ход идёт в L3')
+  }
 })
 
 test('L2-attempt: raw/parsed_status, мягкий ответ без маркера и пусто→error', async (t) => {
