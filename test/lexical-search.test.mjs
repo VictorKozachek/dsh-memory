@@ -141,6 +141,12 @@ test('verified Q&A: запрос длиннее усечённого загол�
   // совпадать с любым запросом).
   add(store, 'да', 'да', { kind: 'answer' })
   assert.equal(store.searchVerifiedAnswersByTitle('да, расскажи подробнее про память').length, 0)
+
+  // 077 (ревью): обратное сравнение — только префикс. Составной запрос, где
+  // известный вопрос стоит в середине, не должен глушить L2/L3 неполным ответом.
+  add(store, 'сколько будет 2+2?', '4', { kind: 'answer' })
+  assert.equal(store.searchVerifiedAnswersByTitle('напомни: сколько будет 2+2? и ещё посчитай 10*10').length, 0)
+  assert.equal(searchMemory(store, { query: 'напомни: сколько будет 2+2? и ещё посчитай 10*10' }).length, 0)
 })
 
 test('бенчмарк 015 сравнивает лексический движок с чистым unicode61', () => {

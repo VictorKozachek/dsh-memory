@@ -121,9 +121,13 @@ answer is distilled back into memory as a `draft` with a source (write-back);
 L2 also runs when memory only produced context: the `[memory]` block is context,
 not a ready answer. Only an L1 answer — a verified `kind=answer` entry — bypasses
 L2, and that same entry saves L3. The Q&A channel matches answer titles against
-the query in both directions: write-back truncates the title (`…`), so a query may
-be longer than the title and still find its answer (077). Plain docs/facts go
-through L2 after injection; `NO_ANSWER`/error hands the turn to L3.
+the query in both directions: the title contains the query **or** the query starts
+with the title minus its trailing `…` (write-back truncates the title, so a query
+may be longer). The reverse match is prefix-only, so a composite query that only
+mentions a known question mid-way ("remind me: <question> and also <task>") does
+not silence L2/L3 with a partial answer; titles shorter than 12 characters never
+match by containment (077). Plain docs/facts go through L2 after injection;
+`NO_ANSWER`/error hands the turn to L3.
 
 L2 diagnostics (`L2-attempt`/`L2-debug`) distinguish `not-attempted` from
 `no-answer`: when the cascade's own L1 search finds the answer, L2 is not called

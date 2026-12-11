@@ -821,6 +821,34 @@ test('L1-инъекция содержит verified-ответ → L2 не вы�
   assert.equal(attempt.payload.parsed_status, 'NOT_ATTEMPTED')
 })
 
+test('составной запрос с известным вопросом в середине → L1-ответ не глушит L2 (077)', async (t) => {
+  // Ревью 077: обратное сравнение Q&A-канала — только префикс. Иначе
+  // «напомни: <вопрос> и ещё <задача>» получал неполный ответ из L1 без L2/L3.
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', title: 'сколько будет 2+2?', text: '4', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+  })
+  const question = 'напомни: сколько будет 2+2? и ещё посчитай 10*10'
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'составной запрос должен уходить в L2, а не в чужой L1-ответ')
+  assert.equal(decision.messages.length, 1, 'контекстная инъекция [memory] остаётся')
+  assert.match(decision.messages[0].content[0].text, /^\[memory\] /u)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => (async function* () {})())) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text.trim(), 'via-L2')
+})
+
 test('L1 содержит verified-answer, но запрос другой → L2 вызывается (077)', async (t) => {
   let calls = 0
   const { listener, dbDir } = setupHook(t, {
