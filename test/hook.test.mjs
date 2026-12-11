@@ -849,6 +849,55 @@ test('составной запрос с известным вопросом в 
   assert.equal(text.trim(), 'via-L2')
 })
 
+test('L1-ответ отдаётся полным текстом записи, а не сниппетом (078)', async (t) => {
+  // Ревью: searchMemory возвращает сниппет (≤300 символов, пробелы схлопнуты) —
+  // многострочный ответ-скрипт в нём ломался. На L1-answer пути (077) в ход
+  // должен уходить ровно entry.text.
+  const question = 'Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений'
+  // Скрипт длиннее сниппет-лимита (300 символов) и многострочный: сниппет его
+  // гарантированно испортил бы.
+  const script = [
+    '```python',
+    'import csv',
+    'import sys',
+    '',
+    'def total_of(path: str) -> float:',
+    '    total = 0.0',
+    '    with open(path, newline="", encoding="utf-8") as handle:',
+    '        reader = csv.DictReader(handle)',
+    '        for row in reader:',
+    '            value = (row.get("amount") or "").strip()',
+    '            if value:',
+    '                total += float(value)',
+    '    return total',
+    '',
+    'if __name__ == "__main__":',
+    '    print(total_of(sys.argv[1] if len(sys.argv) > 1 else "data.csv"))',
+    '```',
+  ].join('\n')
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', title: question, text: script, status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { throw new Error('L2 не должен вызываться на exact/prefix-ответе') } },
+  })
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(decision.messages.length, 1, 'инъекция [memory] остаётся')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => (async function* () {})())) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, script, 'в ход уходит полный текст записи')
+  assert.ok(text.includes('\n'), 'переводы строк сохранены')
+  assert.ok(text.length > 300, `длина ${text.length} должна быть больше сниппет-лимита`)
+})
+
 test('парафраз: verified-ответ уходит кандидатом в L2, L2 подтверждает — L3 не вызван (078)', async (t) => {
   // Режим b: молча из L1 отдаём только exact/prefix (077). Похожий кандидат
   // уходит в L2 как подсказка, решение — за L2; иначе можно вернуть ответ на
