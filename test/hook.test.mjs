@@ -784,6 +784,53 @@ test('cascade: пустая память → L2 вызывается; NO_ANSWER/
   }
 })
 
+test('verify переводит cascade-ответ в L1: draft не виден, verified обходит L2', async (t) => {
+  // 076: verified-ответ каскада должен переиспользоваться L1. Draft по умолчанию
+  // не находится (status=verified), после memory_verify — находится и обходит L2.
+  const question = 'сколько будет 1234 × 5678?'
+  let l2Calls = 0
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', title: question, text: '7006652', status: 'draft', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { l2Calls += 1; return { answer: 'ANSWER: 7006652', tokensSavedEstimate: 5 } } },
+  })
+  // 1) draft: L1 его не видит → L2 вызывается.
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(l2Calls, 1, 'draft-ответ не должен попадать в L1')
+
+  // 2) memory_verify(verified_by=human): status draft → verified.
+  const admin = openStore({ dbPath: dbDir, namespace })
+  const draft = admin.database.prepare("SELECT id FROM entries WHERE kind = 'answer' AND status = 'draft' ORDER BY id DESC LIMIT 1").get()
+  assert.ok(draft, 'draft-ответ каскада должен существовать')
+  admin.updateEntry(draft.id, { status: 'verified' })
+  admin.close()
+
+  // 3) повторный промпт: L1-ответ, L2 не вызывается, L3 не вызывается.
+  const decision = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 2,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(l2Calls, 1, 'verified-ответ должен обходить L2')
+  assert.equal(decision.messages.length, 1, 'инъекция [memory] с verified-ответом')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let l3Calls = 0
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { l3Calls += 1; return (async function* () {})() })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.match(text, /7006652/u)
+  assert.equal(l3Calls, 0, 'L1-ответ экономит L3')
+})
+
 test('L2-attempt: raw/parsed_status, мягкий ответ без маркера и пусто→error', async (t) => {
   const cases = [
     { l2: () => '391', reason: 'answer', status: 'ANSWER', raw: '391' },

@@ -19,8 +19,11 @@ shared:
 
 ## Поведение
 
-- `memory_search`/инъекция ищут в local + shared, мержат по score, дедуп по
-  hash, поле `scope: local|shared`; `k`/600-токенный бюджет общие.
+- `memory_search`/инъекция ищут в local + shared, мержат по score (лучшие
+  сверху), дедуп **только по `hash`**, поле `scope: local|shared`; `k`/600-токенный
+  бюджет общие. Строки `searchMemory` приходят без `hash` — они не дедуплицируются
+  и не теряются: раньше `mergeSharedResults` оставлял только hashed-строки, и при
+  включённом shared пропадали все локальные результаты (задача 076).
 - `memory_write({scope:"shared"})` — только `fact`/`decision`, всегда draft,
   secret-фильтр, дедуп по hash и union `entry_sources`.
 - `memory_verify` локального fact/decision зеркалит в shared как verified

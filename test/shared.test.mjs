@@ -12,6 +12,7 @@ import test from 'node:test'
 
 import * as plugin from '../lib/index.js'
 import { buildMemoryBlockAsync } from '../lib/inject.js'
+import { mergeSharedResults } from '../lib/shared.js'
 import { quotaStatus } from '../lib/quota.js'
 import { openStore } from '../lib/store.js'
 import { writeMemory } from '../lib/write.js'
@@ -41,6 +42,42 @@ function setup(t) {
   const byName = new Map(registered.map((definition) => [definition.name, definition]))
   return { memory: ctx.memory, a, b, byName }
 }
+
+test('mergeSharedResults: локальные строки без hash не теряются, дедуп по hash, лучший первым', () => {
+  // searchMemory отдаёт строки без hash — раньше они молча терялись при
+  // включённом shared (076).
+  const local = [
+    { id: 10, title: 'локальный ответ', score: -5, status: 'verified' },
+    { id: 11, title: 'локальный факт', score: -2, status: 'verified' },
+  ]
+  const shared = [
+    { id: 20, title: 'общий факт', score: -9, hash: 'shared-hash', scope: 'shared' },
+    { id: 21, title: 'дубль общего', score: -1, hash: 'shared-hash', scope: 'shared' },
+    { id: 22, title: 'локальный с hash', score: -3, hash: 'local-hash', scope: 'local' },
+  ]
+  const localWithHash = [...local, { id: 22, title: 'локальный с hash', score: -3, hash: 'local-hash' }]
+  const merged = mergeSharedResults(localWithHash, shared, { limit: 10 })
+  assert.deepEqual(merged.map((row) => row.id), [20, 10, 22, 11], 'все локальные на месте, дубль по hash отброшен, порядок — лучший первым')
+  assert.equal(merged.find((row) => row.id === 20).scope, 'shared')
+  assert.equal(merged.find((row) => row.id === 10).scope, 'local')
+  assert.deepEqual(mergeSharedResults(local, shared, { limit: 2 }).map((row) => row.id), [20, 10], 'limit применяется после сортировки')
+})
+
+test('локальный verified answer находится вместе с shared: merge не теряет local без hash', async (t) => {
+  const { memory, a, byName } = setup(t)
+  const shared = memory.sharedStoreFor(a)
+  const sharedFact = writeMemory(shared, { kind: 'fact', title: 'Общий факт', text: 'общий факт про sqlite', sources: [{ ref: 'task/062' }] })
+  shared.updateEntry(sharedFact.id, { status: 'verified' })
+  // Локальный ответ каскада: draft → verify (verified_by=human), как в живом 076.
+  const localAnswer = writeMemory(memory.storeFor(a), { kind: 'answer', title: 'Локальный ответ', text: 'локальный ответ sqlite 7006652', sources: [{ path: 'docs/live.md' }] })
+  await byName.get('memory_verify').execute({ id: localAnswer.id, verified_by: 'human' }, { agent: { session: { header: { cwd: a } } } })
+  const found = await memory.search({ query: 'sqlite' }, { workspace: a })
+  assert.ok(found.some((row) => row.id === localAnswer.id && row.scope === 'local'), 'локальный verified answer должен находиться рядом с shared')
+  assert.ok(found.some((row) => row.id === sharedFact.id && row.scope === 'shared'), 'shared-результат тоже на месте')
+  // Инъекция (L1) тоже видит локальную запись, а не только shared.
+  const block = await buildMemoryBlockAsync(memory.storeFor(a), 'sqlite 7006652', { sharedStore: shared, sharedKinds: ['fact', 'decision'], sharedRequireVerified: true })
+  assert.match(block.block ?? '', /7006652/u, 'локальный ответ должен попасть в L1-блок вместе с shared')
+})
 
 test('A пишет shared fact → B находит; docs A не утекают', async (t) => {
   const { memory, a, b, byName } = setup(t)
