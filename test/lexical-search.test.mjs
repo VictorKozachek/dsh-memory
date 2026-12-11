@@ -123,6 +123,32 @@ test('verified Q&A ищется отдельным каналом по заго�
   assert.ok(withDrafts.some((result) => result.id === draftAnswer.id), 'draft виден при status:all')
 })
 
+test('verified Q&A: запрос длиннее усечённого заголовка находит ответ (077)', (t) => {
+  const store = tempStore(t)
+  const prompt = 'Ответь коротко на вопрос: сколько будет 1234 × 5678? Не используй инструменты, не читай файлы; ответь одним числом.'
+  const title = `${prompt.slice(0, 60)}…` // write-back усекает заголовок
+  const answer = add(store, title, '7006652', { kind: 'answer' })
+
+  // Тот же вопрос с хвостом (как живой промпт) и без него — оба находят ответ.
+  assert.equal(searchMemory(store, { query: `${prompt} You are an agent.` })[0]?.id, answer.id)
+  assert.equal(searchMemory(store, { query: prompt })[0]?.id, answer.id)
+  assert.equal(store.searchVerifiedAnswersByTitle(`${prompt} You are an agent.`)[0]?.id, answer.id)
+
+  // Другой вопрос не матчится Q&A-каналом.
+  assert.equal(store.searchVerifiedAnswersByTitle('как устроена память проекта?').length, 0)
+
+  // Слишком короткий заголовок не матчится по вхождению («да» не должно
+  // совпадать с любым запросом).
+  add(store, 'да', 'да', { kind: 'answer' })
+  assert.equal(store.searchVerifiedAnswersByTitle('да, расскажи подробнее про память').length, 0)
+
+  // 077 (ревью): обратное сравнение — только префикс. Составной запрос, где
+  // известный вопрос стоит в середине, не должен глушить L2/L3 неполным ответом.
+  add(store, 'сколько будет 2+2?', '4', { kind: 'answer' })
+  assert.equal(store.searchVerifiedAnswersByTitle('напомни: сколько будет 2+2? и ещё посчитай 10*10').length, 0)
+  assert.equal(searchMemory(store, { query: 'напомни: сколько будет 2+2? и ещё посчитай 10*10' }).length, 0)
+})
+
 test('бенчмарк 015 сравнивает лексический движок с чистым unicode61', () => {
   const comparison = compareBenchmark()
   assert.equal(comparison.lexical.engine, 'lexical')
