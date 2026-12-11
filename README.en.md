@@ -118,6 +118,11 @@ model (L3). An L2/L3
 answer is distilled back into memory as a `draft` with a source (write-back);
 `verified` is set only by confirmation (006/013).
 
+L2 also runs when memory only produced context: the `[memory]` block is context,
+not a ready answer. Only an L1 answer — a verified `kind=answer` entry — bypasses
+L2, and that same entry saves L3. Plain docs/facts still go through L2 after
+injection; `NO_ANSWER`/error hands the turn to L3.
+
 L2 diagnostics (`L2-attempt`/`L2-debug`) distinguish `not-attempted` from
 `no-answer`: when the cascade's own L1 search finds the answer, L2 is not called
 and this shows as `not-attempted`/`attempted:false` rather than an empty stream.
