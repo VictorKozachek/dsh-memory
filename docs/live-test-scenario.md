@@ -162,6 +162,19 @@ verified-ответ (`kind=answer`), L2 не вызывается — ответ
 entry 1473 (verified answer, «7006652») → `route L1 memory hit`,
 `L2-attempt not-attempted`, L2/L3 не вызывались, ответ `7006652` ушёл в ход.
 
+### Статус 078: парафраз-ответ и max-tokens
+
+- Релевантность L1-ответа проверяется по смыслу (лексическое пересечение основ
+  слов), а не только по префиксу заголовка: живой парафраз «Сделай минимальный
+  Python-скрипт…» переиспользует verified-ответ 1542 → `route L1 memory hit`,
+  `L2-attempt not-attempted`, L2/L3 не вызываются. Проба:
+  `DSH_HOME=~/.dsh node scripts/l1-paraphrase-live.mjs` → PASS (полный ответ
+  404 символа, скрипт исполним на CSV с `amount`: сумма 17).
+- L2 `finish=max-tokens` (и `tool-calls`, и любой не-`stop`) — неполный ответ:
+  не принимается как ANSWER, fallback L3, draft `cascade:L2` не пишется
+  (bad draft 1541 больше не создаётся). Для длинных/кодовых ответов бюджет L2
+  поднимается `cascade.max_tokens`.
+
 ## Сценарий H. Выключение плагина (1 минута)
 
 1. Закрыть приложение.

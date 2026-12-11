@@ -58,6 +58,30 @@ test('L2 provider собирает ANSWER из host stream и оценивает
   assert.equal(calls[0].maxTokens, PRESET.maxTokens)
 })
 
+test('finish=max-tokens: обрезанный ответ не принимается как ANSWER (078)', async () => {
+  const provider = createLlmL2Provider({
+    llm: fakeLlm([
+      { type: 'text-delta', index: 0, text: 'ANSWER: import csv' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ]),
+  })
+  await assert.rejects(
+    () => provider({ query: 'напиши скрипт', preset: PRESET }),
+    /max-tokens/u,
+    'обрезанный поток должен считаться ошибкой, а не ответом',
+  )
+})
+
+test('finish=tool-calls: без текстового ANSWER — тоже ошибка (078)', async () => {
+  const provider = createLlmL2Provider({
+    llm: fakeLlm([
+      { type: 'text-delta', index: 0, text: 'ANSWER: частично' },
+      { type: 'finish', reason: { kind: 'tool-calls' } },
+    ]),
+  })
+  await assert.rejects(() => provider({ query: 'напиши скрипт', preset: PRESET }), /tool-calls/u)
+})
+
 test('ANSWER → L2 без L3 и draft; NO_ANSWER → host L3 без draft', async (t) => {
   const store = tempStore(t)
   const answer = await runCascade({
