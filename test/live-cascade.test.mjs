@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { loadCascadePreset, runCascade } from '../lib/cascade.js'
-import { createLlmL2Provider } from '../lib/llm-cascade.js'
+import { CASCADE_L2_TIMEOUT_MS, createLlmL2Provider } from '../lib/llm-cascade.js'
 import { openStore } from '../lib/store.js'
 
 /** Хранилище на временном каталоге. */
@@ -56,6 +56,10 @@ test('L2 provider собирает ANSWER из host stream и оценивает
   assert.equal(calls[0].provider, PRESET.provider)
   assert.equal(calls[0].model, PRESET.model)
   assert.equal(calls[0].maxTokens, PRESET.maxTokens)
+})
+
+test('дефолтный таймаут L2 — 15 с: кодовый ответ с кандидатом успевает (078)', () => {
+  assert.ok(CASCADE_L2_TIMEOUT_MS >= 10_000, `дефолт ${CASCADE_L2_TIMEOUT_MS} мс слишком узкий для кодовых ответов`)
 })
 
 test('hint: кандидат из L1 попадает в промпт L2 (078)', async () => {

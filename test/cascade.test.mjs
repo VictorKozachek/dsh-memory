@@ -66,6 +66,7 @@ test('пресет triage описан и перекрывается конфи�
     preset: 'triage',
     model: '',
     max_tokens: 800,
+    timeout_ms: 15_000,
     write_back: true,
   })
 })

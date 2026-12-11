@@ -981,6 +981,35 @@ test('без verified-ответа кандидат в L2 не передаёт�
   assert.ok(!seen[0].hint, `hint не должен передаваться: ${JSON.stringify(seen[0].hint)}`)
 })
 
+test('cascade.timeout_ms пробрасывается в L2: зависший поток не держит ход 15 с (078)', async (t) => {
+  const hanging = {
+    stream() {
+      return (async function* stream() {
+        await new Promise(() => {}) // поток, который никогда не завершится
+      })()
+    },
+  }
+  const { listener, dbDir, namespace } = setupHook(t, {
+    entries: [],
+    config: { cascade: { enabled: true, timeout_ms: 40 } },
+    llm: hanging,
+  })
+  const started = Date.now()
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('вопрос без памяти')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < 2_000, `должен сработать cascade.timeout_ms, а не дефолт 15 с: ${elapsed} мс`)
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.match(String(attempt.payload.reason), /мс/u, `reason: ${attempt.payload.reason}`)
+})
+
 test('L2 finish=max-tokens: не ANSWER, fallback L3 без bad draft (078)', async (t) => {
   const question = 'Напиши простой Python-скрипт, который читает CSV с колонкой amount и печатает сумму.'
   const partial = '```python\nimport csv\n'

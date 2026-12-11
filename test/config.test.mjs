@@ -82,6 +82,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
     preset: 'triage',
     model: '',
     max_tokens: 800,
+    timeout_ms: 15_000,
     write_back: true,
   })
   assert.deepEqual(config.router, { enabled: false, confidence_threshold: 0.6, timeout_ms: 5_000 })
@@ -114,7 +115,7 @@ test('конфиг ряда накладывается поверх дефолт
     index: { include: ['docs/**/*.md', 'README.md'], autoindex: false, max_files: 100, max_bytes: 1024, refresh_ttl_ms: 5000, probe_ttl_ms: 1000 },
     embeddings: { enabled: true, model: 'text-embedding-3-small' },
     verify: { require_source_for_verified: false },
-    cascade: { enabled: true, model: 'cheap-model', max_tokens: 200 },
+    cascade: { enabled: true, model: 'cheap-model', max_tokens: 200, timeout_ms: 12_000 },
     router: { enabled: true, confidence_threshold: 0.8, timeout_ms: 250 },
     dispatcher: { enabled: true, strategy: 'vote', timeout_ms: 300, plan_timeout_ms: 50, max_subtasks: 2, default_role: 'reviewer', shared_namespace: true, roles: [{ name: 'reviewer' }] },
   }, { env: {} })
@@ -144,6 +145,7 @@ test('конфиг ряда накладывается поверх дефолт
     preset: 'triage',
     model: 'cheap-model',
     max_tokens: 200,
+    timeout_ms: 12_000,
     write_back: true,
   })
   assert.deepEqual(config.router, { enabled: true, confidence_threshold: 0.8, timeout_ms: 250 })
@@ -177,7 +179,7 @@ test('каждое невалидное поле заменяется дефол
     index: { include: 'README.md', exclude: [1], max_chunk_tokens: '800', max_files: 0, max_bytes: -1, refresh_ttl_ms: 0, probe_ttl_ms: 0, autoindex: 'yes' },
     embeddings: 'off',
     verify: { require_source_for_verified: 'no' },
-    cascade: { enabled: 'yes', preset: 7, model: 42, max_tokens: 0, write_back: 'no' },
+    cascade: { enabled: 'yes', preset: 7, model: 42, max_tokens: 0, timeout_ms: 0, write_back: 'no' },
     router: { enabled: 'yes', confidence_threshold: 2, timeout_ms: 0 },
     dispatcher: { enabled: 'yes', strategy: 'bogus', timeout_ms: 0, plan_timeout_ms: 0, max_subtasks: 0, default_role: 7, shared_namespace: 'yes', roles: 'developer' },
   }, { env: {} })
@@ -207,6 +209,7 @@ test('каждое невалидное поле заменяется дефол
     'cascade.preset',
     'cascade.model',
     'cascade.max_tokens',
+    'cascade.timeout_ms',
     'cascade.write_back',
     'router.enabled',
     'router.confidence_threshold',
