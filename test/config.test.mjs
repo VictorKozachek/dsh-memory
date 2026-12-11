@@ -81,7 +81,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
     enabled: false,
     preset: 'triage',
     model: '',
-    max_tokens: 300,
+    max_tokens: 800,
     write_back: true,
   })
   assert.deepEqual(config.router, { enabled: false, confidence_threshold: 0.6, timeout_ms: 5_000 })

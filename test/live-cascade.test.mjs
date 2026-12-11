@@ -58,6 +58,24 @@ test('L2 provider собирает ANSWER из host stream и оценивает
   assert.equal(calls[0].maxTokens, PRESET.maxTokens)
 })
 
+test('hint: кандидат из L1 попадает в промпт L2 (078)', async () => {
+  const calls = []
+  const provider = createLlmL2Provider({
+    llm: fakeLlm([
+      { type: 'text-delta', index: 0, text: 'ANSWER: ok' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ], calls),
+  })
+  await provider({ query: 'напиши скрипт', preset: PRESET, hint: 'КАНДИДАТ-ТЕКСТ' })
+  const prompt = calls[0].messages[0].content[0].text
+  assert.match(prompt, /Кандидат: КАНДИДАТ-ТЕКСТ/u, 'кандидат должен быть в промпте')
+  assert.match(prompt, /другую задачу/u, 'L2 должен быть предупреждён про другую задачу')
+
+  calls.length = 0
+  await provider({ query: 'напиши скрипт', preset: PRESET })
+  assert.doesNotMatch(calls[0].messages[0].content[0].text, /Кандидат:/u, 'без hint блока кандидата нет')
+})
+
 test('finish=max-tokens: обрезанный ответ не принимается как ANSWER (078)', async () => {
   const provider = createLlmL2Provider({
     llm: fakeLlm([
