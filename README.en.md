@@ -134,7 +134,10 @@ different task (sorting vs summing), so L1 answers without L2 only on an
 exact/prefix title match (077); a merely similar candidate is passed to L2 as a
 hint and L2 decides whether it answers the question (same task, language and
 format) — otherwise L2 answers itself or replies `NO_ANSWER` → L3 (078, "L2 with
-a candidate" mode). An L2 answer whose finish is `max-tokens` (also `tool-calls`
+a candidate" mode). The L1 answer is looked up through the Q&A title channel only
+(no FTS/trigram fallback), and when the question contains numbers (operands) the
+answer title must contain exactly the same number set: "сколько будет 47 × 19?"
+never gets 7006652 from "1234 × 5678" on shared words (080). An L2 answer whose finish is `max-tokens` (also `tool-calls`
 or any non-`stop`) is **incomplete**: it is not accepted as `ANSWER`, no draft is
 written for it, and the turn falls back to L3. The L2 budget is
 `cascade.max_tokens` (default 800) so code answers fit instead of degrading to L3;

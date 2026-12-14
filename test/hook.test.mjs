@@ -849,6 +849,84 @@ test('составной запрос с известным вопросом в 
   assert.equal(text.trim(), 'via-L2')
 })
 
+test('L1 не отдаёт чужой verified-ответ по общим словам: 47×19 → не 7006652 (080)', async (t) => {
+  // Живой false-positive: trigram-фолбэк searchMemory находил answer 1473
+  // («1234 × 5678» → 7006652) на вопрос «сколько будет 47 × 19?» по общим
+  // словам «сколько будет» и отдавал его как уверенный L1-ответ.
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', title: 'сколько будет 1234 × 5678?', text: '7006652', status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: 893', tokensSavedEstimate: 5 } } },
+  })
+  const question = 'сколько будет 47 × 19?'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'чужой verified-ответ не L1-ответ — ход должен уйти в L2')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  let l3Calls = 0
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { l3Calls += 1; return (async function* () {})() })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, '893', 'ответ L2 (893), а не чужой 7006652')
+  assert.equal(l3Calls, 0, 'L2 ответил — L3 не нужен')
+})
+
+test('1234×5678 по-прежнему отдаётся из L1 (080)', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', title: 'сколько будет 1234 × 5678?', text: '7006652', status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return 'NO_ANSWER' } },
+  })
+  const question = 'сколько будет 1234 × 5678?'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 0, 'точный verified-ответ — L1, L2 не нужен')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, '7006652')
+})
+
+test('соседние вопросы с другими числами не дают ложный L1-ответ (080)', async (t) => {
+  for (const question of ['сколько будет 1234 × 5679?', 'сколько будет 1234 × 5678? и ещё 10 × 10']) {
+    let calls = 0
+    const { ctx, listener, dbDir } = setupHook(t, {
+      entries: [{ kind: 'answer', title: 'сколько будет 1234 × 5678?', text: '7006652', status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: другой ответ', tokensSavedEstimate: 3 } } },
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(question)],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    assert.equal(calls, 1, `${question}: должен быть L2, а не чужой L1-ответ`)
+    const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => (async function* () {})())) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    assert.equal(text, 'другой ответ')
+  }
+})
+
 test('L1-ответ отдаётся полным текстом записи, а не сниппетом (078)', async (t) => {
   // Ревью: searchMemory возвращает сниппет (≤300 символов, пробелы схлопнуты) —
   // многострочный ответ-скрипт в нём ломался. На L1-answer пути (077) в ход
