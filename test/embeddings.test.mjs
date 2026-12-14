@@ -472,6 +472,17 @@ test('backfill CLI: досчитывает verified+draft, пропускает 
 
   assert.equal((await backfillCommand([], {}, { openStore })).code, 2, 'без --db — ошибка использования')
   assert.equal((await backfillCommand(['--db', dbDir, '--bogus'], {}, { openStore })).code, 2)
+
+  // 083 (ревью): --db — это КАТАЛОГ хранилища, а не файл. Понятная ошибка вместо
+  // «не удалось создать каталог БД ... EEXIST».
+  const notADir = join(dir, 'not-a-dir.db')
+  writeFileSync(notADir, 'not a database directory')
+  const fileAsDb = await backfillCommand(['--config', configFile, '--db', notADir, '--namespace', 'demo'], {}, { openStore })
+  assert.equal(fileAsDb.code, 2)
+  assert.match(fileAsDb.lines.join('\n'), /КАТАЛОГ хранилища/u)
+  const docFileAsDb = doctorCommand(['--db', notADir, '--namespace', 'demo'], {}, { openStore })
+  assert.equal(docFileAsDb.code, 2)
+  assert.match(docFileAsDb.lines.join('\n'), /КАТАЛОГ хранилища/u)
 })
 
 test('doctor-команда опционального пакета: предупреждение и наличие ключа без значения', (t) => {

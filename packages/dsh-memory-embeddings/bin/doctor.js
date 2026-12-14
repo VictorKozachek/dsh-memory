@@ -9,7 +9,7 @@
  * @module dsh-memory-embeddings/bin/doctor
  */
 
-import { readFileSync, realpathSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { resolveConfig } from '../lib/config.js'
@@ -17,6 +17,26 @@ import { doctorReport } from '../lib/doctor.js'
 import { backfillEmbeddings } from '../lib/backfill.js'
 import { createProvider } from '../lib/index.js'
 import { downloadOnnxModel } from '../lib/providers/local-onnx.js'
+
+/**
+ * Проверить --db: CLI ждёт КАТАЛОГ хранилища (как в openStore), а не файл.
+ * Понятная ошибка вместо «не удалось создать каталог БД ... EEXIST» (083, ревью).
+ *
+ * @param {string} db — путь из --db.
+ * @returns {string | null} текст ошибки или null.
+ */
+function describeDbPathProblem(db) {
+  const value = String(db ?? '').trim()
+  if (value === '') return null
+  try {
+    if (statSync(value).isFile()) {
+      return `--db ожидает КАТАЛОГ хранилища памяти, а передан файл ${value}; укажите каталог (например, ~/.dsh/memory)`
+    }
+  } catch {
+    // Путь ещё не существует — каталог создаст openStore.
+  }
+  return null
+}
 
 /**
  * Выполнить команду.
@@ -47,6 +67,8 @@ export function doctorCommand(argv = [], env = process.env, { store = null, open
     }
   }
   if (db !== '' && store === null) {
+    const dbProblem = describeDbPathProblem(db)
+    if (dbProblem !== null) return { code: 2, lines: [dbProblem] }
     if (typeof openStore !== 'function') {
       return { code: 1, lines: ['dsh-memory-embeddings: для --db нужен @vkozachek/dsh-memory/store (openStore)'] }
     }
@@ -132,6 +154,8 @@ export async function backfillCommand(argv = [], env = process.env, { store = nu
     }
   }
   if (db.trim() === '') return { code: 2, lines: ['dsh-memory-embeddings backfill: нужен --db <каталог> (и --namespace)'] }
+  const dbProblem = describeDbPathProblem(db)
+  if (dbProblem !== null) return { code: 2, lines: [dbProblem] }
 
   let raw = {}
   if (config !== '') {
