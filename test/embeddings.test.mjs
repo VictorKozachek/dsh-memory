@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -22,7 +22,7 @@ import { resolveConfig } from '../packages/dsh-memory-embeddings/lib/config.js'
 import { doctorReport } from '../packages/dsh-memory-embeddings/lib/doctor.js'
 import { apply, createProvider } from '../packages/dsh-memory-embeddings/lib/index.js'
 import { createLocalOnnxProvider } from '../packages/dsh-memory-embeddings/lib/providers/local-onnx.js'
-import { doctorCommand } from '../packages/dsh-memory-embeddings/bin/doctor.js'
+import { backfillCommand, doctorCommand } from '../packages/dsh-memory-embeddings/bin/doctor.js'
 import { createLocalProvider, embedLocal } from '../packages/dsh-memory-embeddings/lib/providers/local.js'
 import { createOllamaProvider } from '../packages/dsh-memory-embeddings/lib/providers/ollama.js'
 import { createOpenAiProvider } from '../packages/dsh-memory-embeddings/lib/providers/openai.js'
@@ -263,6 +263,52 @@ test('отчёт эмбеддингов: качество и латентнос�
   }
 })
 
+test('каналы объявляют семантику: local — lexical (semantic:false), async — semantic:true (082)', () => {
+  const local = createLocalChannel({ provider: { model: 'local-hash-128', embedOne: () => new Float32Array(128) }, model: 'local-hash-128' })
+  const remote = createAsyncChannel({ provider: { model: 'x', embed: async () => ({ vectors: [] }) }, model: 'x' })
+  assert.equal(local.semantic, false, 'хэшированные признаки — лексика, L1-ответу не доверяем')
+  assert.equal(remote.semantic, true, 'API/Ollama/ONNX — семантика')
+})
+
+test('смена модели не смешивает векторы: (entry_id, model) и backfill по каждой модели отдельно (083)', async (t) => {
+  const store = tempStore(t)
+  const provider = createLocalProvider()
+  const a = add(store, 'Память', 'долговременная память проекта').id
+  await backfillEmbeddings({ store, provider, model: 'model-a', batch_size: 4 })
+  assert.equal(store.listEntriesWithoutEmbedding('model-a').length, 0)
+  assert.equal(store.listEntriesWithoutEmbedding('model-b').length, 1, 'вектор model-a не закрывает model-b')
+  await backfillEmbeddings({ store, provider, model: 'model-b', batch_size: 4 })
+  const rowsA = store.listEmbeddings('model-a')
+  const rowsB = store.listEmbeddings('model-b')
+  assert.equal(rowsA.length, 1)
+  assert.equal(rowsB.length, 1)
+  assert.equal(rowsA[0].entryId, a)
+  assert.equal(rowsB[0].entryId, a)
+  // Свойства модели: разные id — разные строки, вектор каждой модели свой.
+  store.upsertEmbedding({ entryId: a, model: 'model-b', vector: Float32Array.from([1, 0, 0, 0, 0, 0, 0, 0]) })
+  const updated = store.listEmbeddings('model-b')
+  assert.equal(updated.length, 1, 'upsert по (entry_id, model), а не дубль')
+  assert.equal(updated[0].vector.length, 8)
+  assert.equal(store.listEmbeddings('model-a')[0].vector.length, 128, 'model-a не затронут')
+})
+
+test('канал уважает kinds/status до обрезки по limit (083): answer не вытесняется docs', async (t) => {
+  const store = tempStore(t)
+  const provider = createLocalProvider()
+  // Документ лексически ближе к запросу, чем ответ; без фильтра он бы занял limit.
+  add(store, 'Хранилище памяти', 'хранилище памяти и ответы на вопросы')
+  const answer = store.insertEntry({ kind: 'answer', class: 'cards', title: 'Ответ на вопрос', text: 'память — хранилище', status: 'verified', confidence: 1 }).id
+  store.insertEntry({ kind: 'answer', class: 'cards', title: 'Черновой ответ', text: 'память — черновик', status: 'draft', confidence: 0.5 })
+  await backfillEmbeddings({ store, provider, model: provider.model })
+  const channel = createLocalChannel({ provider, model: provider.model })
+  const filtered = channel.search({ store, query: 'память хранилище', limit: 1, kinds: ['answer'], status: 'verified' })
+  assert.deepEqual(filtered.map((hit) => hit.id), [answer], 'только verified answer, несмотря на limit 1')
+  const verifiedOnly = channel.search({ store, query: 'память хранилище', limit: 5, status: 'verified' })
+  assert.ok(verifiedOnly.every((hit) => store.getEntry(hit.id)?.status === 'verified'), 'draft не проходит')
+  const all = channel.search({ store, query: 'память хранилище', limit: 5 })
+  assert.ok(all.length >= 2, 'без фильтров канал отдаёт всё')
+})
+
 test('локальный канал лениво досчитывает векторы для нового хранилища', (t) => {
   const store = tempStore(t)
   const id = add(store, 'Хранилище', 'Хранилище проекта живёт в SQLite').id
@@ -399,6 +445,52 @@ test('local-onnx провайдер принимает локальный embedd
   }
 })
 
+
+test('backfill CLI: досчитывает verified+draft, пропускает stale, идемпотентен и инкрементален (083)', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-backfill-cli-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const configFile = join(dir, 'config.json')
+  writeFileSync(configFile, JSON.stringify({ enabled: true, provider: 'local', model: 'local-hash-128', allow_download: false, batch_size: 4 }))
+  const dbDir = join(dir, 'db')
+  mkdirSync(dbDir, { recursive: true })
+  const seed = openStore({ dbPath: dbDir, namespace: 'demo' })
+  seed.insertEntry({ kind: 'doc', title: 'Док', text: 'документ про память', status: 'verified', confidence: 1, createdAt: Date.now(), updatedAt: Date.now() })
+  seed.insertEntry({ kind: 'answer', title: 'Ответ', text: '893', status: 'verified', confidence: 1, createdAt: Date.now(), updatedAt: Date.now() })
+  seed.insertEntry({ kind: 'fact', title: 'Черновик', text: 'черновик', status: 'draft', confidence: 0.5, createdAt: Date.now(), updatedAt: Date.now() })
+  seed.insertEntry({ kind: 'fact', title: 'Старое', text: 'устаревшее', status: 'stale', confidence: 0.5, createdAt: Date.now(), updatedAt: Date.now() })
+  seed.close()
+
+  const first = await backfillCommand(['--config', configFile, '--db', dbDir, '--namespace', 'demo'], {}, { openStore })
+  assert.equal(first.code, 0, first.lines.join('\n'))
+  assert.match(first.lines.at(-1), /добавлено 3, ошибок 0/u, 'verified+draft (3), stale не считается')
+  const after = openStore({ dbPath: dbDir, namespace: 'demo' })
+  assert.equal(after.listEmbeddings('local-hash-128').length, 3)
+  assert.equal(after.listEntriesWithoutEmbedding('local-hash-128').length, 0)
+  const inserted = after.insertEntry({ kind: 'fact', title: 'Новое', text: 'новая запись после бэкфилла', status: 'verified', confidence: 1, createdAt: Date.now(), updatedAt: Date.now() })
+  assert.ok(Number.isSafeInteger(inserted.id))
+  after.close()
+
+  const second = await backfillCommand(['--config', configFile, '--db', dbDir, '--namespace', 'demo'], {}, { openStore })
+  assert.equal(second.code, 0, second.lines.join('\n'))
+  assert.match(second.lines.at(-1), /добавлено 1, ошибок 0/u, 'инкремент: только новая запись')
+
+  const third = await backfillCommand(['--config', configFile, '--db', dbDir, '--namespace', 'demo'], {}, { openStore })
+  assert.match(third.lines.at(-1), /добавлено 0, ошибок 0/u, 'идемпотентно')
+
+  assert.equal((await backfillCommand([], {}, { openStore })).code, 2, 'без --db — ошибка использования')
+  assert.equal((await backfillCommand(['--db', dbDir, '--bogus'], {}, { openStore })).code, 2)
+
+  // 083 (ревью): --db — это КАТАЛОГ хранилища, а не файл. Понятная ошибка вместо
+  // «не удалось создать каталог БД ... EEXIST».
+  const notADir = join(dir, 'not-a-dir.db')
+  writeFileSync(notADir, 'not a database directory')
+  const fileAsDb = await backfillCommand(['--config', configFile, '--db', notADir, '--namespace', 'demo'], {}, { openStore })
+  assert.equal(fileAsDb.code, 2)
+  assert.match(fileAsDb.lines.join('\n'), /КАТАЛОГ хранилища/u)
+  const docFileAsDb = doctorCommand(['--db', notADir, '--namespace', 'demo'], {}, { openStore })
+  assert.equal(docFileAsDb.code, 2)
+  assert.match(docFileAsDb.lines.join('\n'), /КАТАЛОГ хранилища/u)
+})
 
 test('doctor-команда опционального пакета: предупреждение и наличие ключа без значения', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-doctor-'))

@@ -47,11 +47,15 @@ export function createLocalChannel({ provider, model = provider.model, weight = 
   return {
     name: 'embeddings',
     weight,
+    // Локальный провайдер — хэшированные слова/триграммы (лексика, не смысл):
+    // L1-ответу по парафразу (082) он доверять нельзя, иначе sort/sum снова
+    // получит чужой скрипт (078).
+    semantic: false,
     /**
      * @param {{ store: import('@vkozachek/dsh-memory').MemoryStore, query: string, limit?: number }} input — запрос и хранилище.
      * @returns {Array<{ id: number, score: number }>} кандидаты по убыванию.
      */
-    search({ store, query, limit = 20 } = {}) {
+    search({ store, query, limit = 20, kinds, status } = {}) {
       if (!store || typeof store.listEmbeddings !== 'function' || typeof query !== 'string' || query.trim() === '') return []
       // Локальный провайдер синхронный: досчитываем отсутствующие векторы прямо
       // перед поиском, чтобы канал работал для любого воркспейса/сессии.
@@ -62,7 +66,7 @@ export function createLocalChannel({ provider, model = provider.model, weight = 
           vector: provider.embedOne(`${row.title}\n${row.text}`),
         })
       }
-      return nearestByCosine(store, provider.embedOne(query), model, limit)
+      return nearestByCosine(store, provider.embedOne(query), model, limit, { kinds, status })
     },
   }
 }
@@ -94,6 +98,9 @@ export function createAsyncChannel({
   return {
     name: 'embeddings',
     weight,
+    // API/Ollama/ONNX-провайдеры дают семантический косинус — им можно доверять
+    // L1-ответ на смысловом парафразе (082, порог cascade.semantic_threshold).
+    semantic: true,
     /** Закрыть worker провайдера при выгрузке/тесте. */
     close() {
       provider.close?.()
@@ -107,7 +114,7 @@ export function createAsyncChannel({
     entriesChanged() {
       for (const store of known) prepared.delete(store)
     },
-    async search({ store, query, limit = 20, signal } = {}) {
+    async search({ store, query, limit = 20, signal, kinds, status } = {}) {
       if (!store || typeof store.listEmbeddings !== 'function' || typeof query !== 'string' || query.trim() === '') return []
       const aborted = () => Object.assign(new Error('поиск эмбеддингов прерван'), { name: 'AbortError' })
       if (signal?.aborted) throw aborted()
@@ -125,16 +132,48 @@ export function createAsyncChannel({
       const { vectors } = await provider.embed([query])
       const queryVector = vectors?.[0]
       if (!(queryVector instanceof Float32Array) || queryVector.length === 0) return []
-      return nearestByCosine(store, queryVector, model, limit)
+      return nearestByCosine(store, queryVector, model, limit, { kinds, status })
     },
   }
 }
 
-/** Brute-force косинус по векторам выбранной модели в переданном store. */
-function nearestByCosine(store, queryVector, model, limit) {
-  return store.listEmbeddings(model)
+/**
+ * Brute-force косинус по векторам выбранной модели в переданном store.
+ *
+ * 083: канал уважает `kinds`/`status` до обрезки по `limit`. Раньше он отдавал
+ * top-N по всем записям, а фильтр применялся уже в searchMemory — на большом
+ * корпусе verified-answer мог не попасть в top-N (recall семантического
+ * L1-кандидата). Фильтр по kind/status дешёвый: getEntry вызывается только для
+ * кандидатов в порядке убывания косинуса, пока не наберётся limit.
+ *
+ * @param {object} store — хранилище.
+ * @param {Float32Array} queryVector — вектор запроса.
+ * @param {string} model — id модели.
+ * @param {number} limit — сколько вернуть.
+ * @param {{ kinds?: string[], status?: 'verified' | 'all' }} [filters] — фильтры.
+ * @returns {Array<{ id: number, score: number }>} кандидаты.
+ */
+function nearestByCosine(store, queryVector, model, limit, { kinds, status } = {}) {
+  const wantedKinds = Array.isArray(kinds) && kinds.length > 0 ? new Set(kinds) : null
+  const verifiedOnly = status === 'verified'
+  const candidates = store.listEmbeddings(model)
     .map((row) => ({ id: row.entryId, score: cosineSimilarity(queryVector, row.vector) }))
     .filter((row) => row.score > 0)
     .sort((left, right) => right.score - left.score)
-    .slice(0, limit)
+  if (wantedKinds === null && !verifiedOnly) return candidates.slice(0, limit)
+  const hits = []
+  for (const row of candidates) {
+    let entry
+    try {
+      entry = store.getEntry(row.id)
+    } catch {
+      entry = null
+    }
+    if (entry === null || entry === undefined) continue
+    if (verifiedOnly && entry.status !== 'verified') continue
+    if (wantedKinds !== null && !wantedKinds.has(entry.kind)) continue
+    hits.push(row)
+    if (hits.length >= limit) break
+  }
+  return hits
 }

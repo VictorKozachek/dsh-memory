@@ -22,7 +22,7 @@ import {
   runBenchmark,
   runBenchmarkAsync,
 } from '../lib/benchmark.js'
-import { indexWorkspace } from '../lib/indexer.js'
+import { DEFAULT_EXCLUDE, indexWorkspace } from '../lib/indexer.js'
 import { backfillEmbeddings } from '../packages/dsh-memory-embeddings/lib/backfill.js'
 import { createAsyncChannel } from '../packages/dsh-memory-embeddings/lib/channel.js'
 import { DEFAULT_ONNX_MODEL, createLocalOnnxProvider } from '../packages/dsh-memory-embeddings/lib/providers/local-onnx.js'
@@ -37,6 +37,7 @@ function parseArgs(argv) {
     cache: process.env.DSH_MEMORY_MODELS ?? '/tmp/dsh-memory-models',
     onnxHome: process.env.DSH_MEMORY_ONNX_HOME ?? '',
     report: resolve(ROOT, 'docs', 'benchmark-local-rag.md'),
+    weight: 0.1,
   }
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index]
@@ -45,8 +46,13 @@ function parseArgs(argv) {
     else if (value === '--cache') options.cache = resolve(argv[++index])
     else if (value === '--onnx-home') options.onnxHome = resolve(argv[++index])
     else if (value === '--report') options.report = resolve(argv[++index])
-    else if (value === '--help' || value === '-h') {
-      console.log('node scripts/local-rag-benchmark.mjs [--workspace <путь>] [--questions <файл>] [--cache <каталог>] [--onnx-home <каталог>] [--report <файл>]')
+    else if (value === '--weight') {
+      // 083: вес векторного канала замеряется, а не зашит в 0.1.
+      const weight = Number(argv[++index])
+      if (!Number.isFinite(weight) || weight < 0 || weight > 1) throw new Error('--weight ожидает число 0..1')
+      options.weight = weight
+    } else if (value === '--help' || value === '-h') {
+      console.log('node scripts/local-rag-benchmark.mjs [--workspace <путь>] [--questions <файл>] [--cache <каталог>] [--onnx-home <каталог>] [--report <файл>] [--weight <0..1>]')
       process.exit(0)
     } else throw new Error(`неизвестный аргумент ${value}`)
   }
@@ -67,7 +73,7 @@ const percent = (value) => `${(value * 100).toFixed(1)}%`
 const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} МБ`
 
 /** Отрисовать отчёт. */
-function renderReport({ fts, hybrid, cacheBytes, model, workspace, questionsFile, backfill }) {
+function renderReport({ fts, hybrid, cacheBytes, model, workspace, questionsFile, backfill, weight = 0.1 }) {
   const targetHit = hybrid.hitRate >= fts.hitRate
   const targetLatency = hybrid.latencyMsP95 <= 50
   return `# Локальный RAG: FTS5 vs ${model}
@@ -75,8 +81,8 @@ function renderReport({ fts, hybrid, cacheBytes, model, workspace, questionsFile
 Отчёт задачи 034/037. Реальный корпус: \`${workspace}\`, 20 вопросов
 (\`${questionsFile}\`), локальная модель
 \`${model}\`: host не импортирует ONNX/натив, модель считается в дочернем процессе
-из явного DSH_MEMORY_ONNX_HOME; вес векторного канала 0.1 (выбран на приёмке:
-0.5 снижал hit-rate 85→80; 0.1 сохраняет паритет), кэш ${megabytes(cacheBytes)}.
+из явного DSH_MEMORY_ONNX_HOME; вес векторного канала ${weight} (дефолт 0.1 выбран на
+приёмке 034: 0.5 снижал hit-rate 85→80; 0.1 сохранял паритет), кэш ${megabytes(cacheBytes)}.
 Векторов: ${backfill.embedded} (ошибок ${backfill.failed}). Веса заранее лежат в
 кэше; на пути хода загрузка запрещена (только CLI/doctor), поэтому ход сразу
 работает офлайн.
@@ -167,13 +173,16 @@ async function main() {
     const fts = runBenchmark({ store: ftsBench.store, workspace: options.workspace, questions, measureLatency: true })
     // Прогрев: загрузка/скачивание модели не должна попадать в латентность поиска.
     await provider.embed(['прогрев'])
-    indexWorkspace({ workspace: options.workspace, store: hybridBench.store, exclude: ['bench/**', 'docs/benchmark-*.md'] })
+    // 083: exclude заменяет дефолтные исключения, а не дополняет их — без
+    // DEFAULT_EXCLUDE в корпус гибрида попадали worktrees/**, node_modules/** и
+    // .git/** (тысячи лишних записей) и гибрид «проигрывал» FTS5 на ровном месте.
+    indexWorkspace({ workspace: options.workspace, store: hybridBench.store, exclude: [...DEFAULT_EXCLUDE, 'bench/**', 'docs/benchmark-*.md'] })
     const backfill = await backfillEmbeddings({ store: hybridBench.store, provider, model, batch_size: 16 })
     const hybrid = await runBenchmarkAsync({
       store: hybridBench.store,
       workspace: options.workspace,
       questions,
-      channels: [createAsyncChannel({ provider, model, weight: 0.1, batch_size: 16 })],
+      channels: [createAsyncChannel({ provider, model, weight: options.weight, batch_size: 16 })],
       measureLatency: true,
     })
     const cacheBytes = directorySize(options.cache)
@@ -185,6 +194,7 @@ async function main() {
       workspace: options.workspace.startsWith(ROOT) ? (options.workspace.slice(ROOT.length + 1) || '.') : options.workspace,
       questionsFile: options.questions.startsWith(ROOT) ? options.questions.slice(ROOT.length + 1) : options.questions,
       backfill,
+      weight: options.weight,
     })
     mkdirSync(dirname(options.report), { recursive: true })
     writeFileSync(options.report, report, 'utf8')
