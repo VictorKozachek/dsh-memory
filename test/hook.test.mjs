@@ -14,6 +14,7 @@ import test from 'node:test'
 import { PRE_STEP_EVENT, createPluginMessage, lastUserMessageFromSession, registerMemoryInjection } from '../lib/hook.js'
 import * as plugin from '../lib/index.js'
 import { memoryStats } from '../lib/metrics.js'
+import { GUARD_FEATURE_NAMES } from '../lib/retrieval-guard.js'
 import { openStore } from '../lib/store.js'
 
 const NOW = Date.UTC(2026, 10, 9, 12, 0, 0)
@@ -1003,6 +1004,107 @@ test('084 (ревью): исчерпанный облачный бюджет н�
   assert.equal(economy.turns, 3)
   assert.equal(economy.cloud_calls, 1, 'деградация не тратит облако')
   assert.equal(economy.budget_degraded, 1)
+})
+
+/** Тестовая guard-модель: принимает всё, кроме кодовых ответов (086). */
+function writeTestGuardModel(dir) {
+  const coef = new Array(GUARD_FEATURE_NAMES.length).fill(0)
+  coef[GUARD_FEATURE_NAMES.indexOf('answer_code')] = -10
+  const model = {
+    kind: 'retrieval-guard',
+    version: 1,
+    features: [...GUARD_FEATURE_NAMES],
+    mean: new Array(GUARD_FEATURE_NAMES.length).fill(0),
+    scale: new Array(GUARD_FEATURE_NAMES.length).fill(1),
+    coef,
+    intercept: 5,
+    threshold: 0.5,
+    meta: {},
+  }
+  const path = join(dir, 'guard.json')
+  writeFileSync(path, JSON.stringify(model), 'utf8')
+  return path
+}
+
+test('086: guard отклоняет кодовый semantic-кандидат и берёт следующий verified-ответ (L1)', async (t) => {
+  let calls = 0
+  const guardPath = writeTestGuardModel(tempDir(t))
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [
+      { kind: 'answer', class: 'cards', title: 'Напиши простой Python-скрипт для CSV', text: '```python\nprint(sum([1, 2]))\n```', createdAt: Date.now(), updatedAt: Date.now() },
+      { kind: 'answer', class: 'cards', title: 'Сколько будет 47 × 19?', text: '893', createdAt: Date.now(), updatedAt: Date.now() },
+    ],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.5, semantic_guard: guardPath } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    // канал отдаёт сначала кодовый ответ (id=1), затем обычный (id=2)
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }, { id: 2, score: 0.95 }] }],
+  })
+  const question = 'сколько будет 47 × 19?'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 0, 'guard пропустил обычный ответ — L2 не вызывается')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, '893', 'guard отклонил кодовый кандидат, L1-ответ — обычный verified-ответ')
+})
+
+test('086: guard отклонил все semantic-кандидаты → ход идёт в L2 (без молчаливого L1)', async (t) => {
+  let calls = 0
+  const guardPath = writeTestGuardModel(tempDir(t))
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: 'Напиши простой Python-скрипт для CSV', text: '```python\nprint(1)\n```', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.5, semantic_guard: guardPath } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+  })
+  const question = 'напиши скрипт для CSV'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'guard не пропустил кодовый ответ — решение за L2')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'via-L2', 'semantic-L1 не отдан — ответ L2')
+})
+
+test('086: путь к guard задан, но модель не читается → fail-closed (semantic-L1 не отдаётся)', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: 'Сколько будет 47 × 19?', text: '893', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.5, semantic_guard: join(tempDir(t), 'missing-guard.json') } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+  })
+  const question = 'вопрос без точного заголовка'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'без загруженной guard-модели semantic-L1 не отдаётся')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'via-L2')
 })
 
 test('082+084: semantic-L1 с флагом отдаётся и при исчерпанном бюджете; с флагом off — деградация', async (t) => {
