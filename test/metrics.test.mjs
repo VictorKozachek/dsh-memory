@@ -170,6 +170,22 @@ test('stats на пустой базе — нули, без NaN и исключ�
       p95_ms: null,
       by_role: {},
     },
+    economy: {
+      turns: 0,
+      cloud_calls: 0,
+      cloud_calls_avoided: 0,
+      local_l2_share: 0,
+      l1_answer_share: 0,
+      local_l2_turns: 0,
+      l1_answer_turns: 0,
+      cloud_tokens_in: 0,
+      cloud_tokens_out: 0,
+      cloud_tokens: 0,
+      cost_usd: 0,
+      cost_per_query: 0,
+      budget_exhausted: 0,
+      budget_degraded: 0,
+    },
   })
 })
 
@@ -345,7 +361,7 @@ test('stats contract: by_source counts, (none), dedup не удваивает', 
   assert.ok(first.by_status.verified >= 2)
   assert.deepEqual(Object.keys(first).sort(), [
     'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_source_tokens', 'by_status', 'class_counts', 'db_bytes',
-    'dispatch', 'drafts_aged', 'entries', 'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft',
+    'dispatch', 'drafts_aged', 'economy', 'entries', 'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft',
     'knowledge_entries', 'knowledge_verified', 'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms',
     'quota_limit', 'quota_remaining', 'quota_reset_at', 'saved_basis', 'saved_retrieval_tokens', 'saved_route_tokens',
     'search_count', 'search_hits', 'tokens_saved_estimate', 'top_misses', 'writes_24h',

@@ -71,6 +71,21 @@ test('пресет triage описан и перекрывается конфи�
   })
 })
 
+test('084: именованные пресеты — triage-local (Ollama) выбирается cascade.preset', () => {
+  const local = loadCascadePreset('triage-local')
+  assert.equal(local.id, 'triage-local')
+  assert.equal(local.provider, 'ollama')
+  assert.equal(local.model, 'qwen2.5:0.5b')
+  assert.equal(local.contract.answer, 'ANSWER')
+  assert.equal(local.contract.noAnswer, 'NO_ANSWER')
+  const resolved = resolveCascade({ cascade: { enabled: true, preset: 'triage-local' } })
+  assert.equal(resolved.preset.id, 'triage-local')
+  assert.equal(resolved.preset.provider, 'ollama')
+  // имя с путём/недопустимыми символами отвергается; неизвестный пресет — ошибка
+  assert.throws(() => loadCascadePreset('../triage'), /недопустимое имя/u)
+  assert.throws(() => loadCascadePreset('unknown-local'), /неизвестный пресет/u)
+})
+
 test('попадание в память (L1): L2/L3 не вызываются, route L1 без экономии', async (t) => {
   const store = tempStore(t)
   const hit = seedMemory(store)
@@ -299,6 +314,8 @@ test('контракт в строках: регистр, причина и пр
     { l2: 'ANSWER.', layer: 'L3' },
     { l2: 'ANSWER!', layer: 'L3' },
     { l2: 'ANSWER: .', layer: 'L3' },
+    { l2: 'ANSWER: NO_ANSWER', layer: 'L3' },
+    { l2: 'answer: no_answer — не уверен', layer: 'L3' },
     { l2: 'ANSWER: короткий ответ', layer: 'L2', answer: 'короткий ответ' },
     { l2: 'answer — с дефисом', layer: 'L2', answer: 'с дефисом' },
     { l2: 'ANSWER: ответ с точкой.', layer: 'L2', answer: 'ответ с точкой.' },

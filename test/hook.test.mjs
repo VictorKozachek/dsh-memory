@@ -13,6 +13,7 @@ import test from 'node:test'
 
 import { PRE_STEP_EVENT, createPluginMessage, lastUserMessageFromSession, registerMemoryInjection } from '../lib/hook.js'
 import * as plugin from '../lib/index.js'
+import { memoryStats } from '../lib/metrics.js'
 import { openStore } from '../lib/store.js'
 
 const NOW = Date.UTC(2026, 10, 9, 12, 0, 0)
@@ -881,6 +882,183 @@ test('L1 не отдаёт чужой verified-ответ по общим сло
   }
   assert.equal(text, '893', 'ответ L2 (893), а не чужой 7006652')
   assert.equal(l3Calls, 0, 'L2 ответил — L3 не нужен')
+})
+
+test('084: L1-ответ → economy без облачных вызовов; local L2 отвечает без L3', async (t) => {
+  let calls = 0
+  const { listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: 'сколько будет 47 × 19?', text: '893', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, preset: 'triage-local' }, cloud_budget: { enabled: true, max_calls: 5 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('сколько будет 47 × 19?')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 0, 'L1-ответ не вызывает L2')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  const economy = memoryStats(store).economy
+  assert.equal(economy.turns, 1)
+  assert.equal(economy.l1_answer_turns, 1)
+  assert.equal(economy.l1_answer_share, 1)
+  assert.equal(economy.cloud_calls, 0)
+  assert.equal(economy.cloud_calls_avoided, 1)
+  assert.equal(economy.cloud_tokens, 0)
+})
+
+test('084: локальный L2 (triage-local) → ответ без облака, economy local_l2_share', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ title: 'Заметка', text: 'заметка про память проекта', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, preset: 'triage-local' }, cloud_budget: { enabled: true, max_calls: 5 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: локальный ответ', tokensSavedEstimate: 3 } } },
+  })
+  const question = 'вопрос без памяти про что-то'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'локальный ответ')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  const economy = memoryStats(store).economy
+  assert.equal(economy.local_l2_turns, 1)
+  assert.equal(economy.local_l2_share, 1)
+  assert.equal(economy.cloud_calls_avoided, 1)
+  assert.equal(economy.cloud_calls, 0)
+})
+
+test('084: локальный L2 NO_ANSWER → облачный L3 (1 cloud call); при исчерпании бюджета — деградация без L3', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ title: 'Заметка', text: 'заметка про память проекта', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, preset: 'triage-local' }, cloud_budget: { enabled: true, max_calls: 1 } },
+    cascadeProviders: { l2: () => { calls += 1; return 'NO_ANSWER' } },
+  })
+  const ask = (turn) => runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(`вопрос без памяти ${turn}`)],
+    turn,
+    step: 1,
+    signal: { aborted: false },
+  })
+  await ask(1)
+  let store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  let economy = memoryStats(store).economy
+  assert.equal(economy.turns, 1)
+  assert.equal(economy.local_l2_turns, 1)
+  assert.equal(economy.cloud_calls, 1, 'L2 локальный (0) + L3 облачный (1)')
+  assert.equal(economy.cloud_calls_avoided, 0)
+  assert.equal(economy.budget_degraded, 0)
+  store.close()
+
+  const second = await ask(2)
+  // Бюджет исчерпан: локальный L2 ещё раз попробован (он бесплатный), L3 — нет.
+  assert.equal(calls, 2)
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('вопрос без памяти 2')] }, () => { throw new Error('L3 не должен вызываться при исчерпанном бюджете') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.match(text, /бюджет/u)
+  store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  economy = memoryStats(store).economy
+  assert.equal(economy.turns, 2)
+  assert.equal(economy.cloud_calls, 1, 'второй ход не потратил облако')
+  assert.equal(economy.budget_exhausted, 1)
+  assert.equal(economy.budget_degraded, 1)
+})
+
+test('084: облачный L2 и исчерпанный бюджет → L2 не вызывается, явная деградация', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ title: 'Заметка', text: 'заметка про память проекта', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, preset: 'triage' }, cloud_budget: { enabled: true, max_calls: 2 } },
+    cascadeProviders: { l2: () => { calls += 1; return 'NO_ANSWER' } },
+  })
+  const ask = () => runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('вопрос без памяти')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  await ask()
+  assert.equal(calls, 1)
+  // turn 1: облачный L2 (1) + облачный L3 (1) = 2 вызова, бюджет исчерпан.
+  const store1 = openStore({ dbPath: dbDir, namespace: 'demo' })
+  const economy1 = memoryStats(store1).economy
+  store1.close()
+  assert.equal(economy1.cloud_calls, 2, 'облачный L2 + облачный L3')
+  await ask()
+  assert.equal(calls, 1, 'облачный L2 при исчерпанном бюджете не вызывается')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('вопрос без памяти')] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.match(text, /бюджет/u)
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  const economy = memoryStats(store).economy
+  assert.equal(economy.cloud_calls, 2, 'второй ход не потратил облако')
+  assert.equal(economy.budget_degraded, 1)
+  assert.equal(economy.local_l2_turns, 0, 'облачный L2 не считается локальным')
+})
+
+test('084: бюджет облака работает и без каскада (L1-инъекция → host L3 → деградация)', async (t) => {
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ title: 'Заметка', text: 'заметка про память проекта и облако', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cloud_budget: { enabled: true, max_calls: 1 } },
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('заметка про память проекта и облако')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  // Первый ход: бюджет 1 → host L3 разрешён (pendingHostL3 не проверяем — он внутренний).
+  let store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  let economy = memoryStats(store).economy
+  assert.equal(economy.turns, 1)
+  assert.equal(economy.cloud_calls, 1)
+  assert.equal(economy.budget_degraded, 0)
+  store.close()
+  const second = await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('заметка про память проекта и облако')],
+    turn: 2,
+    step: 1,
+    signal: { aborted: false },
+  })
+  // Второй ход: бюджет исчерпан → ответ-деградация, не host L3.
+  assert.ok(Array.isArray(second.messages))
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('заметка про память проекта и облако')] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.match(text, /бюджет/u)
+  store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  economy = memoryStats(store).economy
+  assert.equal(economy.cloud_calls, 1)
+  assert.equal(economy.budget_degraded, 1)
 })
 
 test('L1-ответ: просроченный verified-answer не отдаётся (TTL), свежий — отдаётся (080)', async (t) => {
