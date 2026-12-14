@@ -73,7 +73,7 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.deepEqual(item.properties.status.enum, ['verified', 'draft'])
   const statsSchema = byName.get('memory_stats').output.schema
   assert.deepEqual(Object.keys(statsSchema.properties).sort(), [
-    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_source_tokens', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'entries',
+    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_source_tokens', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'economy', 'entries',
     'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft', 'knowledge_entries', 'knowledge_verified',
     'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms', 'quota_limit', 'quota_remaining', 'quota_reset_at',
     'saved_basis', 'saved_retrieval_tokens', 'saved_route_tokens', 'search_count', 'search_hits', 'shared',
@@ -81,6 +81,11 @@ test('apply регистрирует пять memory.* с входными сх�
   ])
   assert.ok(statsSchema.required.includes('entries'))
   assert.ok(statsSchema.properties.by_status.required.includes('draft'))
+  assert.deepEqual(Object.keys(statsSchema.properties.economy.properties).sort(), [
+    'budget_degraded', 'budget_exhausted', 'cloud_calls', 'cloud_calls_avoided', 'cloud_tokens', 'cloud_tokens_in',
+    'cloud_tokens_out', 'cost_per_query', 'cost_usd', 'l1_answer_share', 'l1_answer_turns', 'local_l2_share',
+    'local_l2_turns', 'turns',
+  ])
   assert.deepEqual(Object.keys(statsSchema.properties.by_status.properties).sort(), ['draft', 'stale', 'verified'])
   assert.deepEqual(Object.keys(statsSchema.properties.dispatch.properties).sort(), [
     'by_role', 'count', 'fallback_rate', 'p50_ms', 'p95_ms',

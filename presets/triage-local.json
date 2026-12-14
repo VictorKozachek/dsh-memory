@@ -1,0 +1,14 @@
+{
+  "id": "triage-local",
+  "name": "Triage local (Ollama)",
+  "description": "Локальная сабмодель L2 (Ollama) для local-first: отвечает только при уверенности, иначе NO_ANSWER → облачный L3",
+  "layer": "L2",
+  "contract": {
+    "answer": "ANSWER",
+    "noAnswer": "NO_ANSWER"
+  },
+  "provider": "ollama",
+  "model": "qwen2.5:0.5b",
+  "maxTokens": 512,
+  "temperature": 0
+}

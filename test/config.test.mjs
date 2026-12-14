@@ -88,6 +88,16 @@ test('дефолты повторяют блок dsh-memory из README', () => 
     write_back: true,
   })
   assert.deepEqual(config.router, { enabled: false, confidence_threshold: 0.6, timeout_ms: 5_000 })
+  assert.deepEqual(config.cloud_budget, {
+    enabled: false,
+    max_calls: 100,
+    window_ms: 86_400_000,
+    local_providers: ['local', 'local-onnx', 'ollama', 'llm-local'],
+    l3_cloud: true,
+    price_in_per_1k: 0,
+    price_out_per_1k: 0,
+    exhausted_message: 'Облачный бюджет на этот период исчерпан — облачные вызовы недоступны. Повторите позже или увеличьте лимит.',
+  })
   assert.deepEqual(config.dispatcher, {
     enabled: false,
     strategy: 'priority',
@@ -119,6 +129,7 @@ test('конфиг ряда накладывается поверх дефолт
     verify: { require_source_for_verified: false },
     cascade: { enabled: true, model: 'cheap-model', max_tokens: 200, timeout_ms: 12_000, semantic_threshold: 0.6, semantic_answers: true },
     router: { enabled: true, confidence_threshold: 0.8, timeout_ms: 250 },
+    cloud_budget: { enabled: true, max_calls: 7, window_ms: 30_000, local_providers: ['ollama'], l3_cloud: false, price_in_per_1k: 0.1, price_out_per_1k: 0.2, exhausted_message: 'лимит' },
     dispatcher: { enabled: true, strategy: 'vote', timeout_ms: 300, plan_timeout_ms: 50, max_subtasks: 2, default_role: 'reviewer', shared_namespace: true, roles: [{ name: 'reviewer' }] },
   }, { env: {} })
 
@@ -151,6 +162,16 @@ test('конфиг ряда накладывается поверх дефолт
     semantic_threshold: 0.6,
     semantic_answers: true,
     write_back: true,
+  })
+  assert.deepEqual(config.cloud_budget, {
+    enabled: true,
+    max_calls: 7,
+    window_ms: 30_000,
+    local_providers: ['ollama'],
+    l3_cloud: false,
+    price_in_per_1k: 0.1,
+    price_out_per_1k: 0.2,
+    exhausted_message: 'лимит',
   })
   assert.deepEqual(config.router, { enabled: true, confidence_threshold: 0.8, timeout_ms: 250 })
   assert.deepEqual(config.dispatcher, {
@@ -185,6 +206,7 @@ test('каждое невалидное поле заменяется дефол
     verify: { require_source_for_verified: 'no' },
     cascade: { enabled: 'yes', preset: 7, model: 42, max_tokens: 0, timeout_ms: 0, semantic_threshold: 2, semantic_answers: 'yes', write_back: 'no' },
     router: { enabled: 'yes', confidence_threshold: 2, timeout_ms: 0 },
+    cloud_budget: { enabled: 'yes', max_calls: -1, window_ms: 0, local_providers: [1], l3_cloud: 'no', price_in_per_1k: -1, price_out_per_1k: 'x', exhausted_message: 7 },
     dispatcher: { enabled: 'yes', strategy: 'bogus', timeout_ms: 0, plan_timeout_ms: 0, max_subtasks: 0, default_role: 7, shared_namespace: 'yes', roles: 'developer' },
   }, { env: {} })
 
@@ -217,6 +239,14 @@ test('каждое невалидное поле заменяется дефол
     'cascade.semantic_threshold',
     'cascade.semantic_answers',
     'cascade.write_back',
+    'cloud_budget.enabled',
+    'cloud_budget.max_calls',
+    'cloud_budget.window_ms',
+    'cloud_budget.local_providers',
+    'cloud_budget.l3_cloud',
+    'cloud_budget.price_in_per_1k',
+    'cloud_budget.price_out_per_1k',
+    'cloud_budget.exhausted_message',
     'router.enabled',
     'router.confidence_threshold',
     'router.timeout_ms',
