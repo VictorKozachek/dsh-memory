@@ -85,6 +85,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
     timeout_ms: 15_000,
     semantic_threshold: 0.8,
     semantic_answers: false,
+    semantic_guard: '',
     write_back: true,
   })
   assert.deepEqual(config.router, { enabled: false, confidence_threshold: 0.6, timeout_ms: 5_000 })
@@ -127,7 +128,7 @@ test('конфиг ряда накладывается поверх дефолт
     index: { include: ['docs/**/*.md', 'README.md'], autoindex: false, max_files: 100, max_bytes: 1024, refresh_ttl_ms: 5000, probe_ttl_ms: 1000 },
     embeddings: { enabled: true, model: 'text-embedding-3-small' },
     verify: { require_source_for_verified: false },
-    cascade: { enabled: true, model: 'cheap-model', max_tokens: 200, timeout_ms: 12_000, semantic_threshold: 0.6, semantic_answers: true },
+    cascade: { enabled: true, model: 'cheap-model', max_tokens: 200, timeout_ms: 12_000, semantic_threshold: 0.6, semantic_answers: true, semantic_guard: '/tmp/guard.json' },
     router: { enabled: true, confidence_threshold: 0.8, timeout_ms: 250 },
     cloud_budget: { enabled: true, max_calls: 7, window_ms: 30_000, local_providers: ['ollama'], l3_cloud: false, price_in_per_1k: 0.1, price_out_per_1k: 0.2, exhausted_message: 'лимит' },
     dispatcher: { enabled: true, strategy: 'vote', timeout_ms: 300, plan_timeout_ms: 50, max_subtasks: 2, default_role: 'reviewer', shared_namespace: true, roles: [{ name: 'reviewer' }] },
@@ -161,6 +162,7 @@ test('конфиг ряда накладывается поверх дефолт
     timeout_ms: 12_000,
     semantic_threshold: 0.6,
     semantic_answers: true,
+    semantic_guard: '/tmp/guard.json',
     write_back: true,
   })
   assert.deepEqual(config.cloud_budget, {
@@ -204,7 +206,7 @@ test('каждое невалидное поле заменяется дефол
     index: { include: 'README.md', exclude: [1], max_chunk_tokens: '800', max_files: 0, max_bytes: -1, refresh_ttl_ms: 0, probe_ttl_ms: 0, autoindex: 'yes' },
     embeddings: 'off',
     verify: { require_source_for_verified: 'no' },
-    cascade: { enabled: 'yes', preset: 7, model: 42, max_tokens: 0, timeout_ms: 0, semantic_threshold: 2, semantic_answers: 'yes', write_back: 'no' },
+    cascade: { enabled: 'yes', preset: 7, model: 42, max_tokens: 0, timeout_ms: 0, semantic_threshold: 2, semantic_answers: 'yes', semantic_guard: 42, write_back: 'no' },
     router: { enabled: 'yes', confidence_threshold: 2, timeout_ms: 0 },
     cloud_budget: { enabled: 'yes', max_calls: -1, window_ms: 0, local_providers: [1], l3_cloud: 'no', price_in_per_1k: -1, price_out_per_1k: 'x', exhausted_message: 7 },
     dispatcher: { enabled: 'yes', strategy: 'bogus', timeout_ms: 0, plan_timeout_ms: 0, max_subtasks: 0, default_role: 7, shared_namespace: 'yes', roles: 'developer' },
@@ -238,6 +240,7 @@ test('каждое невалидное поле заменяется дефол
     'cascade.timeout_ms',
     'cascade.semantic_threshold',
     'cascade.semantic_answers',
+    'cascade.semantic_guard',
     'cascade.write_back',
     'cloud_budget.enabled',
     'cloud_budget.max_calls',

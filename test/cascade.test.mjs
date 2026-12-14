@@ -69,6 +69,7 @@ test('пресет triage описан и перекрывается конфи�
     timeout_ms: 15_000,
     semantic_threshold: 0.8,
     semantic_answers: false,
+    semantic_guard: '',
     write_back: true,
   })
 })
