@@ -878,6 +878,30 @@ test('L1 не отдаёт чужой verified-ответ по общим сло
   assert.equal(l3Calls, 0, 'L2 ответил — L3 не нужен')
 })
 
+test('L1-ответ: просроченный verified-answer не отдаётся (TTL), свежий — отдаётся (080)', async (t) => {
+  const DAY_MS = 24 * 60 * 60 * 1_000
+  for (const item of [
+    { label: 'expired', createdAt: Date.now() - 60 * DAY_MS, expectL1: false },
+    { label: 'fresh', createdAt: Date.now(), expectL1: true },
+  ]) {
+    let calls = 0
+    const { listener, dbDir } = setupHook(t, {
+      entries: [{ kind: 'answer', class: 'cards', title: 'сколько будет 47 × 19?', text: '893', status: 'verified', createdAt: item.createdAt, updatedAt: item.createdAt }],
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage('сколько будет 47 × 19?')],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    if (item.expectL1) assert.equal(calls, 0, `${item.label}: свежий ответ должен отдаваться из L1`)
+    else assert.equal(calls, 1, `${item.label}: просроченный (TTL cards 21 д) ответ — не L1, ход идёт в L2`)
+  }
+})
+
 test('1234×5678 по-прежнему отдаётся из L1 (080)', async (t) => {
   let calls = 0
   const { ctx, listener, dbDir } = setupHook(t, {

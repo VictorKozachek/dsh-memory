@@ -137,7 +137,9 @@ format) — otherwise L2 answers itself or replies `NO_ANSWER` → L3 (078, "L2 
 a candidate" mode). The L1 answer is looked up through the Q&A title channel only
 (no FTS/trigram fallback), and when the question contains numbers (operands) the
 answer title must contain exactly the same number set: "сколько будет 47 × 19?"
-never gets 7006652 from "1234 × 5678" on shared words (080). An L2 answer whose finish is `max-tokens` (also `tool-calls`
+never gets 7006652 from "1234 × 5678" on shared words (080). TTL still applies:
+an expired answer (`isExpired`, `cards_days` from `retention`, default 21) is not
+served from L1 — the turn goes to L2. An L2 answer whose finish is `max-tokens` (also `tool-calls`
 or any non-`stop`) is **incomplete**: it is not accepted as `ANSWER`, no draft is
 written for it, and the turn falls back to L3. The L2 budget is
 `cascade.max_tokens` (default 800) so code answers fit instead of degrading to L3;

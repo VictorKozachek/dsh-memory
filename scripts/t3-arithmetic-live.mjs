@@ -95,11 +95,28 @@ try {
   const known = await ask('сколько будет 1234 × 5678?', 3)
   console.log(JSON.stringify(known))
 
+  // TTL: просроченный verified-answer (cards, 60 дней при TTL 21) не L1-ответ.
+  const expiredStore = openStore({ dbPath: dir, namespace })
+  expiredStore.insertEntry({
+    kind: 'answer',
+    class: 'cards',
+    title: 'сколько будет 11 × 11?',
+    text: '121',
+    status: 'verified',
+    confidence: 1,
+    createdAt: Date.now() - 60 * 24 * 60 * 60 * 1_000,
+    updatedAt: Date.now() - 60 * 24 * 60 * 60 * 1_000,
+  })
+  expiredStore.close()
+  const expired = await ask('сколько будет 11 × 11?', 4)
+  console.log(JSON.stringify(expired))
+
   const ok = before.l2Calls === 1 && before.text === '893'
     && afterVerify.l2Calls === 0 && afterVerify.text === '893'
     && known.l2Calls === 0 && known.text === '7006652'
+    && expired.l2Calls === 1 && expired.text !== '121'
   console.log(ok
-    ? 'PASS — 47×19 не получает 7006652 (L2 → 893; после verify — L1 893), 1234×5678 — L1 7006652'
+    ? 'PASS — 47×19 не получает 7006652 (L2 → 893; после verify — L1 893), 1234×5678 — L1 7006652, просроченный ответ — L2'
     : 'FAIL — см. вывод выше')
   hook?.close?.()
   process.exit(ok ? 0 : 1)
