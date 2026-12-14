@@ -47,6 +47,10 @@ export function createLocalChannel({ provider, model = provider.model, weight = 
   return {
     name: 'embeddings',
     weight,
+    // Локальный провайдер — хэшированные слова/триграммы (лексика, не смысл):
+    // L1-ответу по парафразу (082) он доверять нельзя, иначе sort/sum снова
+    // получит чужой скрипт (078).
+    semantic: false,
     /**
      * @param {{ store: import('@vkozachek/dsh-memory').MemoryStore, query: string, limit?: number }} input — запрос и хранилище.
      * @returns {Array<{ id: number, score: number }>} кандидаты по убыванию.
@@ -94,6 +98,9 @@ export function createAsyncChannel({
   return {
     name: 'embeddings',
     weight,
+    // API/Ollama/ONNX-провайдеры дают семантический косинус — им можно доверять
+    // L1-ответ на смысловом парафразе (082, порог cascade.semantic_threshold).
+    semantic: true,
     /** Закрыть worker провайдера при выгрузке/тесте. */
     close() {
       provider.close?.()
