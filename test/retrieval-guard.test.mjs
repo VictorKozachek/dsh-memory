@@ -50,9 +50,9 @@ function testGuardModel(overrides = {}) {
 test('датасет 086: версия, домены, split и отсутствие секретов', () => {
   const dataset = JSON.parse(readFileSync(datasetUrl, 'utf8'))
   const sizes = validateGuardDataset(dataset)
-  assert.equal(sizes.answers, 18)
-  assert.equal(sizes.paraphrases, 45)
-  assert.equal(sizes.hardNegatives, 19)
+  assert.equal(sizes.answers, 20)
+  assert.equal(sizes.paraphrases, 52)
+  assert.equal(sizes.hardNegatives, 34)
   assert.equal(sizes.unrelated, 6)
   const domains = new Set(dataset.answers.map((answer) => answer.domain))
   for (const domain of ['law', 'math', 'science', 'arch', 'art']) assert.ok(domains.has(domain), domain)
@@ -67,6 +67,14 @@ test('датасет 086: версия, домены, split и отсутств�
   assert.ok(hardQueries.some((query) => query.includes('shared-память')))
   assert.ok(hardQueries.some((query) => query.includes('сортирует')))
   assert.ok(hardQueries.some((query) => query.includes('46 × 19')))
+  // 088: операторные hard negatives (train — 47+19/47−19/47÷19 vs 47×19;
+  // test — 2+2/15×15 с чужим оператором) и новые ответы 47+19=66, 47−19=28.
+  assert.ok(dataset.answers.some((answer) => answer.text === '66' && /47 \+ 19/u.test(answer.title)))
+  assert.ok(dataset.answers.some((answer) => answer.text === '28' && /47 − 19/u.test(answer.title)))
+  assert.ok(dataset.hardNegatives.some((item) => item.query === 'сколько будет 47 + 19?' && item.candidateId === 'math-47x19'))
+  assert.ok(dataset.hardNegatives.some((item) => item.query === '19 − 47' && item.candidateId === 'math-47minus19'))
+  assert.ok(dataset.hardNegatives.some((item) => item.query === 'сколько будет 2 × 2?' && item.candidateId === 'math-2plus2' && item.split === 'test'))
+  assert.ok(dataset.hardNegatives.some((item) => item.query === 'Сколько будет 15 + 15?' && item.candidateId === 'math-15x15' && item.split === 'test'))
 })
 
 test('validateGuardDataset: отвергает битый датасет и секреты', () => {
@@ -110,7 +118,7 @@ test('buildGuardPairs: позитивы только из train-ответов, 
 })
 
 test('extractGuardFeatures: косинус, лексика, числа, кодовый ответ', () => {
-  assert.equal(GUARD_FEATURE_NAMES.length, 12)
+  assert.equal(GUARD_FEATURE_NAMES.length, 15)
   const feature = (name) => GUARD_FEATURE_NAMES.indexOf(name)
   const same = extractGuardFeatures({ query: 'Кто написал Мону Лизу?', title: 'Кто написал Мону Лизу?', text: 'Леонардо да Винчи.', score: 0.95 })
   assert.equal(same.length, GUARD_FEATURE_NAMES.length)
@@ -132,15 +140,57 @@ test('extractGuardFeatures: косинус, лексика, числа, кодо
   assert.ok(contentStems('Кто написал Мону Лизу?').size > 0)
 })
 
+test('operator-признаки guard (088): 47+19 ≠ 47×19, 19−47 ≠ 47−19', () => {
+  const feature = (name) => GUARD_FEATURE_NAMES.indexOf(name)
+  const conflict = extractGuardFeatures({ query: 'сколько будет 47 + 19?', title: 'Сколько будет 47 × 19?', text: '893', score: 0.9 })
+  assert.equal(conflict[feature('num_query')], 1)
+  assert.equal(conflict[feature('num_match')], 1, 'числа те же')
+  assert.equal(conflict[feature('num_operator_query')], 1)
+  assert.equal(conflict[feature('num_operator_match')], 0)
+  assert.equal(conflict[feature('num_operator_conflict')], 1, 'операторы разные — конфликт')
+  const match = extractGuardFeatures({ query: 'Чему равна сумма 47 и 19?', title: 'Сколько будет 47 + 19?', text: '66', score: 0.9 })
+  assert.equal(match[feature('num_operator_query')], 1)
+  assert.equal(match[feature('num_operator_match')], 1)
+  assert.equal(match[feature('num_operator_conflict')], 0)
+  const noOperator = extractGuardFeatures({ query: 'сколько будет 47 и 19?', title: 'Сколько будет 47 + 19?', text: '66', score: 0.9 })
+  assert.equal(noOperator[feature('num_operator_query')], 0)
+  assert.equal(noOperator[feature('num_operator_match')], 0)
+  const order = extractGuardFeatures({ query: '19 − 47', title: 'Сколько будет 47 − 19?', text: '28', score: 0.9 })
+  assert.equal(order[feature('num_operator_match')], 0, 'порядок операндов для − важен')
+  assert.equal(order[feature('num_operator_conflict')], 1)
+})
+
 test('parseGuardModel: валидирует форму и порядок признаков', () => {
   const model = testGuardModel()
   assert.equal(model.features.length, GUARD_FEATURE_NAMES.length)
   const raw = { ...JSON.parse(JSON.stringify(model)), kind: 'retrieval-guard' }
   assert.throws(() => parseGuardModel({ ...raw, kind: 'other' }), /не того вида/u)
-  assert.throws(() => parseGuardModel({ ...raw, features: ['x'] }), /неверный список признаков/u)
+  assert.throws(() => parseGuardModel({ ...raw, features: ['x'] }), /неизвестный признак/u)
   assert.throws(() => parseGuardModel({ ...raw, coef: [1, 2] }), /coef/u)
   const noThreshold = parseGuardModel({ ...raw, threshold: 7 })
   assert.equal(noThreshold.threshold, 0.5)
+})
+
+test('parseGuardModel: старая 12-признаковая модель (086) грузится и считается по именам (088)', () => {
+  const oldFeatures = GUARD_FEATURE_NAMES.slice(0, 12)
+  const oldModel = parseGuardModel({
+    kind: 'retrieval-guard',
+    version: 1,
+    features: oldFeatures,
+    mean: new Array(12).fill(0),
+    scale: new Array(12).fill(1),
+    coef: [1, ...new Array(11).fill(0)],
+    intercept: 0,
+    threshold: 0.5,
+    meta: {},
+  })
+  const features = new Array(GUARD_FEATURE_NAMES.length).fill(0)
+  features[GUARD_FEATURE_NAMES.indexOf('score')] = 2
+  assert.ok(Math.abs(guardProbability(oldModel, features) - 1 / (1 + Math.exp(-2))) < 1e-9, 'вес score применён к каноническому индексу')
+  const full = testGuardModel()
+  assert.equal(full.features.length, GUARD_FEATURE_NAMES.length)
+  // дубль/неизвестный признак — ошибка
+  assert.throws(() => parseGuardModel({ ...JSON.parse(JSON.stringify(oldModel)), kind: 'retrieval-guard', features: ['score', 'score'] }), /дубль признака/u)
 })
 
 test('guardProbability/guardAccepts: сигмоида, порог, кодовый ответ отклоняется', () => {

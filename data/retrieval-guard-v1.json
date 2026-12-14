@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "description": "Синтетический датасет для обучения retrieval-guard (086): verified-Q&A по 7 доменам, парафразы, hard negatives (числа, чужие ответы, sort/sum, policy code-ответов) и несвязанные вопросы. Групповой split по ответам (train/test): test-ответы не участвуют в train-позитивах и train-негативах. Секретов/PII нет; данные вымышленные.",
+  "version": "1.1.0",
+  "description": "Синтетический датасет для обучения retrieval-guard (086): verified-Q&A по 7 доменам, парафразы, hard negatives (числа, чужие ответы, sort/sum, policy code-ответов) и несвязанные вопросы. Групповой split по ответам (train/test): test-ответы не участвуют в train-позитивах и train-негативах. Секретов/PII нет; данные вымышленные. 088: добавлены operator-примеры (47+19=66, 47−19=28; операторные hard negatives: сумма/разность/частное vs умножение, порядок 19−47/19/47; test — 2+2 vs 15×15 с чужим оператором).",
   "task": "semantic-l1-guard",
   "sources": [
     "синтетика (086); пересекается с фикстурами 082/083/085"
@@ -133,6 +133,20 @@
       "split": "test",
       "title": "В каком году началась Вторая мировая война?",
       "text": "В 1939 году."
+    },
+    {
+      "id": "math-47plus19",
+      "domain": "math",
+      "split": "train",
+      "title": "Сколько будет 47 + 19?",
+      "text": "66"
+    },
+    {
+      "id": "math-47minus19",
+      "domain": "math",
+      "split": "train",
+      "title": "Сколько будет 47 − 19?",
+      "text": "28"
     }
   ],
   "paraphrases": [
@@ -315,6 +329,34 @@
     {
       "answerId": "history-ww2",
       "query": "год начала Второй мировой войны?"
+    },
+    {
+      "answerId": "math-47plus19",
+      "query": "Чему равна сумма 47 и 19?"
+    },
+    {
+      "answerId": "math-47plus19",
+      "query": "47 плюс 19?"
+    },
+    {
+      "answerId": "math-47plus19",
+      "query": "Сколько получится, если прибавить 19 к 47?"
+    },
+    {
+      "answerId": "math-47minus19",
+      "query": "Чему равна разность 47 и 19?"
+    },
+    {
+      "answerId": "math-47minus19",
+      "query": "47 минус 19?"
+    },
+    {
+      "answerId": "math-47minus19",
+      "query": "Сколько получится, если вычесть 19 из 47?"
+    },
+    {
+      "answerId": "math-47x19",
+      "query": "Чему равно произведение 19 и 47?"
     }
   ],
   "hardNegatives": [
@@ -431,6 +473,96 @@
       "candidateId": "science-water-boiling",
       "split": "test",
       "note": "другая тема"
+    },
+    {
+      "query": "сколько будет 47 + 19?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "оператор: сумма vs умножение"
+    },
+    {
+      "query": "Чему равна сумма 47 и 19?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "оператор: сумма vs умножение"
+    },
+    {
+      "query": "сколько будет 47 − 19?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "оператор: разность vs умножение"
+    },
+    {
+      "query": "сколько будет 47 / 19?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "оператор: частное vs умножение"
+    },
+    {
+      "query": "19 / 47",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "оператор/порядок: 19/47 vs 47×19"
+    },
+    {
+      "query": "19 − 47",
+      "candidateId": "math-47minus19",
+      "split": "train",
+      "note": "порядок операндов: 19−47 ≠ 47−19"
+    },
+    {
+      "query": "47 − 19?",
+      "candidateId": "math-47plus19",
+      "split": "train",
+      "note": "оператор: разность vs сумма"
+    },
+    {
+      "query": "Чему равна разность 19 и 47?",
+      "candidateId": "math-47minus19",
+      "split": "train",
+      "note": "порядок операндов: разность 19 и 47 ≠ 47 и 19"
+    },
+    {
+      "query": "46 × 19?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "число-конфликт"
+    },
+    {
+      "query": "сколько будет 2 × 2?",
+      "candidateId": "math-2plus2",
+      "split": "test",
+      "note": "оператор: умножение vs сложение (2×2 ≠ 2+2)"
+    },
+    {
+      "query": "Чему равна сумма 15 и 15?",
+      "candidateId": "math-15x15",
+      "split": "test",
+      "note": "оператор: сумма vs умножение"
+    },
+    {
+      "query": "Сколько будет 15 + 15?",
+      "candidateId": "math-15x15",
+      "split": "test",
+      "note": "оператор: сложение vs умножение"
+    },
+    {
+      "query": "сколько будет 2 / 2?",
+      "candidateId": "math-2plus2",
+      "split": "test",
+      "note": "оператор: деление vs сложение"
+    },
+    {
+      "query": "Чему равна разность 2 и 2?",
+      "candidateId": "math-2plus2",
+      "split": "test",
+      "note": "оператор: разность vs сложение"
+    },
+    {
+      "query": "Сколько будет 2 − 2?",
+      "candidateId": "math-2plus2",
+      "split": "test",
+      "note": "оператор: разность vs сложение"
     }
   ],
   "unrelated": [

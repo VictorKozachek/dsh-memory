@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { buildMemoryBlock } from '../lib/inject.js'
-import { numberSet, sameNumberSet } from '../lib/numbers.js'
+import { numberSet, operatorSignature, sameArithmetic, sameNumberSet } from '../lib/numbers.js'
 import { openStore } from '../lib/store.js'
 
 /** Временное хранилище. */
@@ -42,6 +42,72 @@ test('numbers: множество чисел и сравнение', () => {
   assert.equal(sameNumberSet('47 × 19', '1234 × 5678'), false)
   assert.equal(sameNumberSet('', '47'), false)
   assert.equal(sameNumberSet([], []), true)
+})
+
+test('numbers: оператор и порядок операндов (088)', () => {
+  assert.equal(operatorSignature('сколько будет 47 + 19?'), '19+47')
+  assert.equal(operatorSignature('Чему равна сумма 47 и 19?'), '19+47')
+  assert.equal(operatorSignature('сколько будет 47 × 19?'), '19*47')
+  assert.equal(operatorSignature('Чему равно произведение 47 и 19?'), '19*47')
+  assert.equal(operatorSignature('Сколько получится, если умножить 47 на 19?'), '19*47')
+  assert.equal(operatorSignature('47 − 19'), '47-19')
+  assert.equal(operatorSignature('19 − 47'), '19-47')
+  assert.equal(operatorSignature('Чему равна разность 19 и 47?'), '19-47')
+  assert.equal(operatorSignature('Сколько получится, если вычесть 19 из 47?'), '47-19')
+  assert.equal(operatorSignature('47 / 19'), '47/19')
+  assert.equal(operatorSignature('19 / 47'), '19/47')
+  assert.equal(operatorSignature('47 и 19'), '', 'без оператора — пустая сигнатура')
+  assert.equal('19+47' === operatorSignature('47 + 19'), true, 'сложение коммутативно')
+  // Разные операторы при тех же числах — не один вопрос.
+  assert.equal(sameArithmetic('сколько будет 47 + 19?', 'сколько будет 47 × 19?'), false)
+  assert.equal(sameArithmetic('Чему равна сумма 47 и 19?', 'Сколько будет 47 × 19?'), false)
+  assert.equal(sameArithmetic('сколько будет 47 − 19?', 'сколько будет 47 × 19?'), false)
+  assert.equal(sameArithmetic('сколько будет 47 / 19?', 'сколько будет 47 × 19?'), false)
+  // Порядок операндов для − и /.
+  assert.equal(sameArithmetic('19 − 47', '47 − 19'), false)
+  assert.equal(sameArithmetic('19 / 47', '47 / 19'), false)
+  assert.equal(sameArithmetic('19 + 47', '47 + 19'), true)
+  assert.equal(sameArithmetic('19 × 47', '47 × 19'), true)
+  // «15 в квадрате» = 15 × 15 (унарный квадрат), но не 15 + 15.
+  assert.equal(operatorSignature('чему равно 15 в квадрате?'), '15*15')
+  assert.equal(sameArithmetic('чему равно 15 в квадрате?', 'Сколько будет 15 × 15?'), true)
+  assert.equal(sameArithmetic('чему равно 15 в квадрате?', 'Сколько будет 15 + 15?'), false)
+  // Обратная совместимость: оператора нет хотя бы с одной стороны — только числа.
+  assert.equal(sameArithmetic('47 и 19', '47 + 19'), true)
+  assert.equal(sameArithmetic('47 + 19', '47 + 19'), true)
+})
+
+test('L1-контекст: оператор учитывается, чужие операции не подмешиваются (088)', (t) => {
+  const store = tempStore(t)
+  answer(store, ARITHMETIC, '893')
+  answer(store, 'Сколько будет 47 + 19?', '66')
+  answer(store, 'Сколько будет 47 − 19?', '28')
+
+  // «сумма 47 и 19» → 66, а не 893 (то же множество чисел, другой оператор).
+  const sum = buildMemoryBlock(store, 'Чему равна сумма 47 и 19?', { env: {} })
+  assert.match(sum.block ?? '', /47 \+ 19/u, 'сумма → verified-ответ 66')
+  assert.ok(!(sum.block ?? '').includes('47 × 19'), 'умножение не подмешивается в сумму')
+  assert.ok(!(sum.block ?? '').includes('47 − 19'), 'разность не подмешивается в сумму')
+  // «произведение 47 и 19» → 893, не 66/28.
+  const product = buildMemoryBlock(store, 'Чему равно произведение 47 и 19?', { env: {} })
+  assert.match(product.block ?? '', /47 × 19/u)
+  assert.ok(!(product.block ?? '').includes('47 + 19'))
+  assert.ok(!(product.block ?? '').includes('47 − 19'))
+  // «разность 47 и 19» → 28; «разность 19 и 47» — порядок другой, 28 не даём.
+  const difference = buildMemoryBlock(store, 'Чему равна разность 47 и 19?', { env: {} })
+  assert.match(difference.block ?? '', /47 − 19/u)
+  assert.ok(!(difference.block ?? '').includes('47 + 19'))
+  const reversed = buildMemoryBlock(store, 'Чему равна разность 19 и 47?', { env: {} })
+  assert.ok(!(reversed.block ?? '').includes('47 − 19'), '19−47 ≠ 47−19')
+  assert.ok(!(reversed.block ?? '').includes('47 + 19'))
+  assert.ok(!(reversed.block ?? '').includes('47 × 19'))
+  // «47 / 19» — нет такого verified-ответа, 893 не подставляем.
+  const division = buildMemoryBlock(store, 'сколько будет 47 / 19?', { env: {} })
+  assert.ok(!(division.block ?? '').includes('47 × 19'))
+  assert.ok(!(division.block ?? '').includes('47 + 19'))
+  // Коммутативность суммы/произведения.
+  const sumReversed = buildMemoryBlock(store, '19 + 47', { env: {} })
+  assert.match(sumReversed.block ?? '', /47 \+ 19/u)
 })
 
 test('L1-контекст: числовой парафраз получает verified-ответ с теми же числами (081)', (t) => {
