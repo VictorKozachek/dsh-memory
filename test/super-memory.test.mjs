@@ -67,6 +67,10 @@ test('cloudBudgetStatus: считает cloud_calls по namespace за окно
   // Событие вне окна (записано «в прошлом» явным ts).
   store.recordMetric('economy', { namespace: 'tenant-a', cloud_calls: 10 }, now - 100_000)
 
+  // 084 (ревью): окно фильтруется в SQL (listMetrics.since), не в JS.
+  const windowed = store.listMetrics({ event: 'economy', since: now - 60_000 })
+  assert.equal(windowed.length, 3, 'внеоконное событие отсечено в SQL')
+  assert.ok(windowed.every((row) => row.ts >= now - 60_000))
   const a = cloudBudgetStatus(store, { namespace: 'tenant-a', now, max_calls: 3, window_ms: 60_000 })
   assert.equal(a.used, 2, 'старое событие вне окна не считается')
   assert.equal(a.remaining, 1)

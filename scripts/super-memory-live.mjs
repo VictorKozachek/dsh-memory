@@ -16,7 +16,7 @@
  * Живой сервер не трогаем: БД копируется (VACUUM INTO), Ollama — только чтение
  * (POST /api/chat), сервер DSH не перезапускается.
  */
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -99,6 +99,58 @@ try {
     db.close()
   } catch {
     copyFileSync(source, join(dir, `${namespace}.db`))
+  }
+
+  // Ревью 084 (блокер): облачный пресет + исчерпанный бюджет + точный
+  // verified-answer → L1-ответ (893), а не деградация; L2/L3 не вызываются.
+  {
+    const budgetDir = join(dir, 'budget-check')
+    mkdirSync(budgetDir, { recursive: true })
+    const seed = openStore({ dbPath: budgetDir, namespace: 'budgetcheck' })
+    seed.insertEntry({ kind: 'answer', class: 'cards', title: 'сколько будет 47 × 19?', text: '893', status: 'verified', confidence: 1, createdAt: Date.now(), updatedAt: Date.now() })
+    seed.recordMetric('economy', { namespace: 'budgetcheck', cloud_calls: 1 })
+    seed.close()
+    const budgetListeners = []
+    let budgetL2 = 0
+    const budgetCtx = {
+      on(event, handler) { budgetListeners.push({ event, handler }); return () => {} },
+      effect() { return () => {} },
+      get() { return undefined },
+      emit() {},
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+    }
+    registerMemoryInjection(budgetCtx, {
+      config: {
+        db_path: budgetDir,
+        namespace: 'budgetcheck',
+        inject: { enabled: true, top_k: 3, token_budget: 600 },
+        search: { snippet_chars: 300 },
+        index: { autoindex: false },
+        cascade: { enabled: true, preset: 'triage' },
+        cloud_budget: { enabled: true, max_calls: 1, window_ms: 86_400_000 },
+        shared: { enabled: false },
+      },
+      env: {},
+      cascadeProviders: { l2: () => { budgetL2 += 1; return { answer: 'ANSWER: spy', tokensSavedEstimate: 3 } } },
+    })
+    const budgetPre = budgetListeners.find((item) => item.event === PRE_STEP_EVENT).handler
+    const budgetStream = budgetListeners.find((item) => item.event === 'llm/stream').handler
+    const q = 'сколько будет 47 × 19?'
+    const msg = () => ({ id: 'sm-budget', role: 'user', content: [{ type: 'text', text: q }], source: { kind: 'user' } })
+    await budgetPre({
+      agent: { session: { header: { cwd: budgetDir }, events: [] } },
+      messages: [msg()],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    }, async () => ({ kind: 'enter', messages: [] }))
+    let answer = ''
+    let l3Calls = 0
+    for await (const chunk of budgetStream({ messages: [msg()] }, () => { l3Calls += 1; return (async function* () {})() })) {
+      if (chunk.type === 'text-delta') answer += chunk.text
+    }
+    const ok = answer === '893' && budgetL2 === 0 && l3Calls === 0
+    console.log(`блокер-ревью (triage + исчерпанный бюджет, max_calls=1, verified-answer): L2=${budgetL2} L3=${l3Calls} answer=${JSON.stringify(answer)} → ${ok ? 'OK' : 'FAIL'}`)
   }
 
   const listeners = []

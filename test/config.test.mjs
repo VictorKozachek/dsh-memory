@@ -94,7 +94,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
     l3_cloud: true,
     price_in_per_1k: 0,
     price_out_per_1k: 0,
-    exhausted_message: 'Облачный бюджет на этот период исчерпан — отвечаю без облачной модели. Повторите позже или увеличьте лимит.',
+    exhausted_message: 'Облачный бюджет на этот период исчерпан — облачные вызовы недоступны. Повторите позже или увеличьте лимит.',
   })
   assert.deepEqual(config.dispatcher, {
     enabled: false,
