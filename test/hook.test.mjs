@@ -1536,6 +1536,144 @@ test('числовой парафраз: кандидат в L2 — 1624 (893), 
   assert.ok(!String(seen[1]?.hint ?? '').includes('import csv'))
 })
 
+test('088: L1-ответ не переиспользует ответ при другом операторе (47+19 ≠ 47×19, 2+2 ≠ 15×15)', async (t) => {
+  const cases = [
+    { question: 'Сколько будет 47 + 19?', expect: '66' },
+    { question: 'Сколько будет 47 × 19?', expect: '893' },
+    { question: 'Сколько будет 47 − 19?', expect: '28' },
+    { question: '47 + 19', expect: '66' },
+    { question: '2 + 2?', expect: '4' },
+    { question: 'Сколько будет 15 × 15?', expect: '225' },
+    { question: 'Сколько будет 47 / 19?', expect: 'via-L2' },
+    { question: 'Сколько будет 19 − 47?', expect: 'via-L2' },
+    { question: 'Сколько будет 15 + 15?', expect: 'via-L2' },
+    { question: 'Сколько будет 2 × 2?', expect: 'via-L2' },
+  ]
+  for (const item of cases) {
+    let calls = 0
+    const { ctx, listener, dbDir } = setupHook(t, {
+      entries: [
+        { kind: 'answer', class: 'cards', title: 'Сколько будет 47 × 19?', text: '893', createdAt: Date.now(), updatedAt: Date.now() },
+        { kind: 'answer', class: 'cards', title: 'Сколько будет 47 + 19?', text: '66', createdAt: Date.now(), updatedAt: Date.now() },
+        { kind: 'answer', class: 'cards', title: 'Сколько будет 47 − 19?', text: '28', createdAt: Date.now(), updatedAt: Date.now() },
+        { kind: 'answer', class: 'cards', title: 'Сколько будет 2 + 2?', text: '4', createdAt: Date.now(), updatedAt: Date.now() },
+        { kind: 'answer', class: 'cards', title: 'Сколько будет 15 × 15?', text: '225', createdAt: Date.now(), updatedAt: Date.now() },
+      ],
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(item.question)],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const stream = ctx.listeners.find((entry) => entry.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(item.question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    assert.equal(text, item.expect, `${item.question}: ожидается ${item.expect}`)
+    if (item.expect === 'via-L2') assert.equal(calls, 1, `${item.question}: должен быть L2`)
+    else assert.equal(calls, 0, `${item.question}: L1-ответ — L2 не нужен`)
+  }
+})
+
+test('088: точный Q&A-канал не отдаёт ответ, если в заголовке другой оператор', async (t) => {
+  // Заголовок содержит и «47 × 19», и «47 + 19»; запрос «47 + 19» — подстрока
+  // заголовка (077), но оператор запроса не совпадает со всеми операциями
+  // заголовка → не L1-ответ (иначе 893 ушло бы на сложение).
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: 'Сколько будет 47 × 19? или 47 + 19?', text: '893', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+  })
+  const question = '47 + 19'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'операторный конфликт — ход идёт в L2')
+  const stream = ctx.listeners.find((entry) => entry.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'via-L2', '893 не отдан на «47 + 19»')
+})
+
+test('088/081: оператор учитывается в hint для L2 (сумма → 66, произведение → 893, 47/19 → без кандидата)', async (t) => {
+  const seen = []
+  const { listener, dbDir } = setupHook(t, {
+    entries: [
+      { kind: 'answer', class: 'cards', title: 'Ответь коротко на вопрос: сколько будет 47 × 19? Не используй инструменты, не читай файлы', text: '893', createdAt: Date.now(), updatedAt: Date.now() },
+      { kind: 'answer', class: 'cards', title: 'Сколько будет 47 + 19?', text: '66', createdAt: Date.now(), updatedAt: Date.now() },
+      { kind: 'answer', class: 'cards', title: 'Сколько будет 47 − 19?', text: '28', createdAt: Date.now(), updatedAt: Date.now() },
+    ],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: (input) => { seen.push(input); return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 2 } } },
+  })
+  const ask = (question, turn) => runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn,
+    step: 1,
+    signal: { aborted: false },
+  })
+  await ask('Чему равна сумма 47 и 19?', 1)
+  assert.equal(String(seen[0]?.hint ?? ''), '66', 'сумма → кандидат 66')
+  await ask('Чему равна разность 47 и 19?', 2)
+  assert.equal(String(seen[1]?.hint ?? ''), '28', 'разность → кандидат 28')
+  await ask('Чему равна разность 19 и 47?', 3)
+  assert.equal(String(seen[2]?.hint ?? ''), '', '19−47 ≠ 47−19 — кандидата нет')
+  await ask('Чему равно произведение 47 и 19?', 4)
+  assert.equal(String(seen[3]?.hint ?? ''), '893', 'произведение → кандидат 893')
+  await ask('сколько будет 47 / 19?', 5)
+  assert.equal(String(seen[4]?.hint ?? ''), '', '47/19 — кандидата 893 нет')
+  await ask('46 × 19', 6)
+  assert.equal(String(seen[5]?.hint ?? ''), '', '46×19 — кандидата нет')
+})
+
+test('082+088: semantic-L1 проверяет оператор (сумма 47 и 19 не получает 893 по косинусу)', async (t) => {
+  const legalTitle = 'Сколько будет 47 × 19?'
+  for (const item of [
+    { question: 'Чему равна сумма 47 и 19?', expectL1: false },
+    { question: 'Чему равно произведение 47 и 19?', expectL1: true },
+  ]) {
+    let calls = 0
+    const { ctx, listener, dbDir } = setupHook(t, {
+      entries: [{ kind: 'answer', class: 'cards', title: legalTitle, text: '893', createdAt: Date.now(), updatedAt: Date.now() }],
+      config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.5 } },
+      cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+      channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+    })
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(item.question)],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const stream = ctx.listeners.find((entry) => entry.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(item.question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    if (item.expectL1) {
+      assert.equal(calls, 0, 'произведение 47 и 19 — оператор совпал, L1')
+      assert.equal(text, '893')
+    } else {
+      assert.equal(calls, 1, 'сумма — оператор не совпал, semantic-L1 не отдан')
+      assert.equal(text, 'via-L2')
+    }
+  }
+})
+
 test('1234×5678 по-прежнему отдаётся из L1 (080)', async (t) => {
   let calls = 0
   const { ctx, listener, dbDir } = setupHook(t, {
