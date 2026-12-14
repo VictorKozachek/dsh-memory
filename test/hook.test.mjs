@@ -826,7 +826,12 @@ test('составной запрос с известным вопросом в 
   // «напомни: <вопрос> и ещё <задача>» получал неполный ответ из L1 без L2/L3.
   let calls = 0
   const { ctx, listener, dbDir } = setupHook(t, {
-    entries: [{ kind: 'answer', title: 'сколько будет 2+2?', text: '4', createdAt: Date.now(), updatedAt: Date.now() }],
+    entries: [
+      { kind: 'answer', title: 'сколько будет 2+2?', text: '4', createdAt: Date.now(), updatedAt: Date.now() },
+      // 081: answer с другими числами в числовой контекст не подмешивается;
+      // контекст даёт обычная запись (не answer).
+      { title: 'Шпаргалка', text: 'посчитай 10*10 и сколько будет 2+2 — примеры', sourcePath: 'docs/cheatsheet.md', createdAt: Date.now(), updatedAt: Date.now() },
+    ],
     config: { cascade: { enabled: true } },
     cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
   })
@@ -900,6 +905,35 @@ test('L1-ответ: просроченный verified-answer не отдаёт�
     if (item.expectL1) assert.equal(calls, 0, `${item.label}: свежий ответ должен отдаваться из L1`)
     else assert.equal(calls, 1, `${item.label}: просроченный (TTL cards 21 д) ответ — не L1, ход идёт в L2`)
   }
+})
+
+test('числовой парафраз: кандидат в L2 — 1624 (893), а не скрипт 1542 (081)', async (t) => {
+  const seen = []
+  const { listener, dbDir } = setupHook(t, {
+    entries: [
+      { kind: 'answer', class: 'cards', title: 'Ответь коротко на вопрос: сколько будет 47 × 19? Не используй инструменты, не читай файлы', text: '893', createdAt: Date.now(), updatedAt: Date.now() },
+      { kind: 'answer', class: 'cards', title: 'Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений', text: '```python\nimport csv\n```', createdAt: Date.now(), updatedAt: Date.now() },
+    ],
+    config: { cascade: { enabled: true } },
+    cascadeProviders: { l2: (input) => { seen.push(input); return { answer: 'ANSWER: 893', tokensSavedEstimate: 2 } } },
+  })
+  const ask = (question, turn) => runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn,
+    step: 1,
+    signal: { aborted: false },
+  })
+
+  await ask('Чему равно произведение 47 и 19?', 1)
+  assert.equal(seen.length, 1)
+  assert.match(String(seen[0]?.hint ?? ''), /^893$/u, 'кандидат — verified-ответ 1624 (893)')
+  assert.ok(!String(seen[0]?.hint ?? '').includes('import csv'), 'скрипт 1542 не кандидат для арифметики')
+
+  await ask('46 × 19', 2)
+  assert.equal(seen.length, 2, '46×19 тоже идёт в L2')
+  assert.equal(String(seen[1]?.hint ?? ''), '', 'для 46×19 кандидата 893 нет')
+  assert.ok(!String(seen[1]?.hint ?? '').includes('import csv'))
 })
 
 test('1234×5678 по-прежнему отдаётся из L1 (080)', async (t) => {
