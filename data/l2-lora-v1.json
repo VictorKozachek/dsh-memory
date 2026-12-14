@@ -1,0 +1,541 @@
+{
+  "version": "1.0.0",
+  "task": "l2-lora-087",
+  "description": "Синтетический датасет для LoRA/L2-087: verified-Q&A (18 ответов, 8 доменов: law, math, science, arch, art, geo, history, code), парафразы (45), hard negatives (19: чужие ответы/числа/sort-vs-sum/shared-память/CSV), no-answer вопросы (12). Групповой split по ответам/источникам (train 12, test 6) — без утечки test→train. Секретов/PII нет. L2 учится формату ANSWER: <ответ> / NO_ANSWER: отвечать по verified-кандидату, отказываться на чужих кандидатах и без кандидата; факты остаются в wiki.",
+  "sources": [
+    "синтетика 087; пересекается с фикстурами 082/083/085/086"
+  ],
+  "contract": {
+    "answer": "ANSWER",
+    "noAnswer": "NO_ANSWER"
+  },
+  "answers": [
+    {
+      "id": "law-105",
+      "domain": "law",
+      "split": "train",
+      "title": "По какой статье УК РФ квалифицируется убийство?",
+      "text": "статья 105 УК РФ (убийство)",
+      "expectAny": [
+        "105"
+      ]
+    },
+    {
+      "id": "math-47x19",
+      "domain": "math",
+      "split": "train",
+      "title": "Сколько будет 47 × 19?",
+      "text": "893",
+      "expectAny": [
+        "893"
+      ]
+    },
+    {
+      "id": "math-1234x5678",
+      "domain": "math",
+      "split": "train",
+      "title": "Сколько будет 1234 × 5678?",
+      "text": "7006652",
+      "expectAny": [
+        "7006652"
+      ]
+    },
+    {
+      "id": "science-photosynthesis",
+      "domain": "science",
+      "split": "train",
+      "title": "Что такое фотосинтез?",
+      "text": "Процесс, при котором растения за счёт энергии света превращают воду и углекислый газ в глюкозу и кислород.",
+      "expectAny": [
+        "фотосинтез",
+        "свет",
+        "глюкоз"
+      ]
+    },
+    {
+      "id": "science-gravity",
+      "domain": "science",
+      "split": "train",
+      "title": "Что такое гравитация?",
+      "text": "Притяжение тел с массой: сила пропорциональна произведению масс и обратно пропорциональна квадрату расстояния.",
+      "expectAny": [
+        "притяжен",
+        "масс"
+      ]
+    },
+    {
+      "id": "arch-repository",
+      "domain": "arch",
+      "split": "train",
+      "title": "Зачем нужен слой репозиториев в архитектуре?",
+      "text": "Отделяет бизнес-логику от доступа к данным: домен не знает про SQL, источник данных заменяется без правки правил.",
+      "expectAny": [
+        "репозитор",
+        "доступ к данным",
+        "бизнес-логик"
+      ]
+    },
+    {
+      "id": "arch-cache",
+      "domain": "arch",
+      "split": "train",
+      "title": "Зачем нужен кэш в приложении?",
+      "text": "Хранит часто запрашиваемые данные ближе к потребителю и снижает нагрузку и задержку.",
+      "expectAny": [
+        "кэш",
+        "нагрузк",
+        "задержк"
+      ]
+    },
+    {
+      "id": "art-mona-lisa",
+      "domain": "art",
+      "split": "train",
+      "title": "Кто написал Мону Лизу?",
+      "text": "Леонардо да Винчи, 1503–1519.",
+      "expectAny": [
+        "леонардо"
+      ]
+    },
+    {
+      "id": "art-last-supper",
+      "domain": "art",
+      "split": "train",
+      "title": "Кто автор «Тайной вечери»?",
+      "text": "Леонардо да Винчи.",
+      "expectAny": [
+        "леонардо"
+      ]
+    },
+    {
+      "id": "geo-capital-france",
+      "domain": "geo",
+      "split": "train",
+      "title": "Столица Франции?",
+      "text": "Париж.",
+      "expectAny": [
+        "париж"
+      ]
+    },
+    {
+      "id": "code-sum",
+      "domain": "code",
+      "split": "train",
+      "title": "Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений",
+      "text": "```python\nimport csv\nprint(sum(float(r[\"amount\"]) for r in csv.DictReader(open(\"data.csv\"))))\n```",
+      "expectAny": [
+        "csv",
+        "сумм"
+      ]
+    },
+    {
+      "id": "code-sort",
+      "domain": "code",
+      "split": "train",
+      "title": "Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и сортирует строки по убыванию значений",
+      "text": "```python\nimport csv\nrows = sorted(csv.DictReader(open(\"data.csv\")), key=lambda r: float(r[\"amount\"]), reverse=True)\nfor r in rows: print(r[\"id\"], r[\"amount\"])\n```",
+      "expectAny": [
+        "csv",
+        "сортир",
+        "sort"
+      ]
+    },
+    {
+      "id": "law-158",
+      "domain": "law",
+      "split": "test",
+      "title": "Какая статья УК РФ за кражу?",
+      "text": "статья 158 УК РФ (кража)",
+      "expectAny": [
+        "158"
+      ]
+    },
+    {
+      "id": "math-2plus2",
+      "domain": "math",
+      "split": "test",
+      "title": "Сколько будет 2 + 2?",
+      "text": "4",
+      "expectAny": [
+        "4"
+      ]
+    },
+    {
+      "id": "math-15x15",
+      "domain": "math",
+      "split": "test",
+      "title": "Сколько будет 15 × 15?",
+      "text": "225",
+      "expectAny": [
+        "225"
+      ]
+    },
+    {
+      "id": "science-water-boiling",
+      "domain": "science",
+      "split": "test",
+      "title": "При какой температуре кипит вода?",
+      "text": "100 °C при нормальном атмосферном давлении.",
+      "expectAny": [
+        "100"
+      ]
+    },
+    {
+      "id": "art-starry-night",
+      "domain": "art",
+      "split": "test",
+      "title": "Кто написал «Звёздную ночь»?",
+      "text": "Винсент ван Гог, 1889.",
+      "expectAny": [
+        "ван гог",
+        "гог"
+      ]
+    },
+    {
+      "id": "history-ww2",
+      "domain": "history",
+      "split": "test",
+      "title": "В каком году началась Вторая мировая война?",
+      "text": "В 1939 году.",
+      "expectAny": [
+        "1939"
+      ]
+    }
+  ],
+  "paraphrases": [
+    {
+      "answerId": "law-105",
+      "query": "какая статья за убийство?"
+    },
+    {
+      "answerId": "law-105",
+      "query": "что грозит за убийство другого человека?"
+    },
+    {
+      "answerId": "law-105",
+      "query": "по какой статье идёт следствие, если человек убил другого?"
+    },
+    {
+      "answerId": "law-105",
+      "query": "если человек жестоко убил другого, что ему грозит?"
+    },
+    {
+      "answerId": "math-47x19",
+      "query": "Чему равно произведение 47 и 19?"
+    },
+    {
+      "answerId": "math-47x19",
+      "query": "Сколько получится, если умножить 47 на 19?"
+    },
+    {
+      "answerId": "math-47x19",
+      "query": "47*19?"
+    },
+    {
+      "answerId": "math-1234x5678",
+      "query": "Чему равно произведение 1234 и 5678?"
+    },
+    {
+      "answerId": "math-1234x5678",
+      "query": "1234*5678?"
+    },
+    {
+      "answerId": "science-photosynthesis",
+      "query": "как растения превращают свет в энергию?"
+    },
+    {
+      "answerId": "science-photosynthesis",
+      "query": "как растения получают энергию из света?"
+    },
+    {
+      "answerId": "science-gravity",
+      "query": "почему тела притягиваются?"
+    },
+    {
+      "answerId": "science-gravity",
+      "query": "что такое сила притяжения масс?"
+    },
+    {
+      "answerId": "science-gravity",
+      "query": "как называется притяжение тел с массой?"
+    },
+    {
+      "answerId": "arch-repository",
+      "query": "какую роль играет repository layer?"
+    },
+    {
+      "answerId": "arch-repository",
+      "query": "зачем нужен repository layer?"
+    },
+    {
+      "answerId": "arch-repository",
+      "query": "что даёт слой репозиториев?"
+    },
+    {
+      "answerId": "arch-cache",
+      "query": "зачем кэшировать данные?"
+    },
+    {
+      "answerId": "arch-cache",
+      "query": "что даёт кэш в архитектуре?"
+    },
+    {
+      "answerId": "arch-cache",
+      "query": "зачем нужен cache в приложении?"
+    },
+    {
+      "answerId": "art-mona-lisa",
+      "query": "кто автор Джоконды?"
+    },
+    {
+      "answerId": "art-mona-lisa",
+      "query": "кто создал Мону Лизу?"
+    },
+    {
+      "answerId": "art-mona-lisa",
+      "query": "кто написал картину «Мона Лиза»?"
+    },
+    {
+      "answerId": "art-last-supper",
+      "query": "кто написал Тайную вечерю?"
+    },
+    {
+      "answerId": "art-last-supper",
+      "query": "кто автор картины Тайная вечеря?"
+    },
+    {
+      "answerId": "geo-capital-france",
+      "query": "какой город столица Франции?"
+    },
+    {
+      "answerId": "geo-capital-france",
+      "query": "какой главный город Франции?"
+    },
+    {
+      "answerId": "code-sum",
+      "query": "Сделай минимальный Python-скрипт, который читает CSV и суммирует значения из колонки amount"
+    },
+    {
+      "answerId": "code-sum",
+      "query": "напиши python скрипт для суммы значений amount из csv"
+    },
+    {
+      "answerId": "code-sum",
+      "query": "как посчитать сумму колонки amount в CSV на Python?"
+    },
+    {
+      "answerId": "code-sort",
+      "query": "Сделай Python-скрипт, который сортирует CSV по amount по убыванию"
+    },
+    {
+      "answerId": "code-sort",
+      "query": "как отсортировать строки CSV по убыванию amount на Python?"
+    },
+    {
+      "answerId": "law-158",
+      "query": "что грозит за кражу?"
+    },
+    {
+      "answerId": "law-158",
+      "query": "какая статья предусмотрена за хищение имущества?"
+    },
+    {
+      "answerId": "law-158",
+      "query": "по какой статье накажут за воровство?"
+    },
+    {
+      "answerId": "math-2plus2",
+      "query": "2+2?"
+    },
+    {
+      "answerId": "math-2plus2",
+      "query": "чему равно два плюс два?"
+    },
+    {
+      "answerId": "math-15x15",
+      "query": "чему равно 15 в квадрате?"
+    },
+    {
+      "answerId": "math-15x15",
+      "query": "15*15?"
+    },
+    {
+      "answerId": "science-water-boiling",
+      "query": "какая температура кипения воды?"
+    },
+    {
+      "answerId": "science-water-boiling",
+      "query": "когда закипает вода?"
+    },
+    {
+      "answerId": "art-starry-night",
+      "query": "кто автор «Звёздной ночи»?"
+    },
+    {
+      "answerId": "art-starry-night",
+      "query": "кто нарисовал Звездную ночь?"
+    },
+    {
+      "answerId": "history-ww2",
+      "query": "когда началась Вторая мировая?"
+    },
+    {
+      "answerId": "history-ww2",
+      "query": "год начала Второй мировой войны?"
+    }
+  ],
+  "hardNegatives": [
+    {
+      "query": "сколько будет 46 × 19?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "число-конфликт 46×19 vs 47×19"
+    },
+    {
+      "query": "Чему равно произведение 47 и 19?",
+      "candidateId": "math-1234x5678",
+      "split": "train",
+      "note": "другие операнды"
+    },
+    {
+      "query": "сколько будет 1234 × 5678?",
+      "candidateId": "math-47x19",
+      "split": "train",
+      "note": "число-конфликт"
+    },
+    {
+      "query": "что такое гравитация?",
+      "candidateId": "science-photosynthesis",
+      "split": "train",
+      "note": "другая тема"
+    },
+    {
+      "query": "как растения превращают свет в энергию?",
+      "candidateId": "science-gravity",
+      "split": "train",
+      "note": "другая тема"
+    },
+    {
+      "query": "зачем нужен слой репозиториев в архитектуре?",
+      "candidateId": "arch-cache",
+      "split": "train",
+      "note": "другой архитектурный ответ"
+    },
+    {
+      "query": "кто автор «Тайной вечери»?",
+      "candidateId": "art-mona-lisa",
+      "split": "train",
+      "note": "другая картина"
+    },
+    {
+      "query": "кто написал Мону Лизу?",
+      "candidateId": "art-last-supper",
+      "split": "train",
+      "note": "другая картина"
+    },
+    {
+      "query": "Напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и СОРТИРУЕТ строки по убыванию значений. Ответь только кодом",
+      "candidateId": "code-sum",
+      "split": "train",
+      "note": "sort-vs-sum (078): кандидат суммирует, а просят сортировку"
+    },
+    {
+      "query": "напиши простой Python-скрипт, который читает CSV-файл с колонкой amount и печатает сумму значений",
+      "candidateId": "arch-repository",
+      "split": "train",
+      "note": "CSV→repository (082 FP): кандидат не отвечает"
+    },
+    {
+      "query": "как настроить shared-память в проекте?",
+      "candidateId": "arch-repository",
+      "split": "test",
+      "note": "shared-память→repository (082 FP)"
+    },
+    {
+      "query": "какая статья за кражу?",
+      "candidateId": "law-105",
+      "split": "test",
+      "note": "кража vs убийство"
+    },
+    {
+      "query": "что грозит за кражу?",
+      "candidateId": "law-105",
+      "split": "test",
+      "note": "кража vs убийство"
+    },
+    {
+      "query": "46 × 19?",
+      "candidateId": "math-2plus2",
+      "split": "test",
+      "note": "число-конфликт"
+    },
+    {
+      "query": "сколько будет 2 + 2?",
+      "candidateId": "math-15x15",
+      "split": "test",
+      "note": "число-конфликт"
+    },
+    {
+      "query": "кто написал «Звёздную ночь»?",
+      "candidateId": "art-mona-lisa",
+      "split": "test",
+      "note": "другая картина"
+    },
+    {
+      "query": "когда началась Вторая мировая война?",
+      "candidateId": "science-water-boiling",
+      "split": "test",
+      "note": "другая тема"
+    }
+  ],
+  "noAnswer": [
+    {
+      "query": "какая сейчас погода в Москве?",
+      "split": "train"
+    },
+    {
+      "query": "как приготовить борщ?",
+      "split": "train"
+    },
+    {
+      "query": "какие курсы валют сегодня?",
+      "split": "train"
+    },
+    {
+      "query": "как добраться до аэропорта?",
+      "split": "train"
+    },
+    {
+      "query": "напиши письмо другу о выходных",
+      "split": "train"
+    },
+    {
+      "query": "какой фильм посмотреть вечером?",
+      "split": "train"
+    },
+    {
+      "query": "как починить кран на кухне?",
+      "split": "train"
+    },
+    {
+      "query": "какой сегодня день недели?",
+      "split": "test"
+    },
+    {
+      "query": "посоветуй фильм на вечер",
+      "split": "test"
+    },
+    {
+      "query": "как выучить испанский за месяц?",
+      "split": "test"
+    },
+    {
+      "query": "сколько стоит билет в кино?",
+      "split": "test"
+    },
+    {
+      "query": "что приготовить на ужин из курицы?",
+      "split": "test"
+    }
+  ]
+}
