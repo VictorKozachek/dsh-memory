@@ -916,7 +916,7 @@ test('semantic L1-ответ: юридический парафраз берёт
       { kind: 'answer', class: 'cards', title: legalTitle, text: 'статья 105 УК РФ (убийство)', createdAt: Date.now(), updatedAt: Date.now() },
       { title: 'Заметка', text: 'прочее про память проекта и инструменты', createdAt: Date.now(), updatedAt: Date.now() },
     ],
-    config: { cascade: { enabled: true, semantic_threshold: 0.8 } },
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
     cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
     // semantic-канал (эмбеддинги) уверен: косинус 0.91 ≥ 0.8
     channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.91 }] }],
@@ -942,13 +942,70 @@ test('semantic L1-ответ: юридический парафраз берёт
   assert.equal(attempt.payload.reason, 'not-attempted')
 })
 
+test('safe-by-default: без флага semantic_answers semantic-хит не L1-ответ, а кандидат в L2 (082)', async (t) => {
+  let calls = 0
+  const seen = []
+  const legalTitle = 'по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?'
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: legalTitle, text: 'статья 105 УК РФ (убийство)', createdAt: Date.now(), updatedAt: Date.now() }],
+    // Флаг semantic_answers НЕ включён — даже канал с косинусом 0.99 не даёт молчаливый L1-ответ.
+    config: { cascade: { enabled: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: (input) => { calls += 1; seen.push(input); return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+  })
+  const question = 'если человек жестоко убил другого, что ему грозит?'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'по умолчанию semantic-хит идёт в L2, а не в L1-ответ')
+  assert.match(String(seen[0]?.hint ?? ''), /статья 105 УК РФ/u, 'кандидат передан L2 как hint')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'via-L2', 'ответ даёт L2, а не молчаливый semantic-L1')
+  const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+  t.after(() => store.close())
+  const attempt = store.listMetrics({ event: 'route' }).find((row) => row.payload.layer === 'L2-attempt')
+  assert.notEqual(attempt.payload.reason, 'not-attempted')
+})
+
+test('semantic-поиск передаёт каналу kinds/status/limit (recall verified-answer, 082/083)', async (t) => {
+  const seenArgs = []
+  const legalTitle = 'по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?'
+  const { listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: legalTitle, text: 'статья 105 УК РФ (убийство)', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: () => ({ answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 }) },
+    channels: [{ name: 'embeddings', semantic: true, search: (input) => { seenArgs.push(input); return [{ id: 1, score: 0.93 }] } }],
+  })
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage('если человек жестоко убил другого, что ему грозит?')],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  // Канал вызывается и инъекцией, и semantic-поиском; у semantic-ветки есть kinds/status.
+  const semanticCall = seenArgs.find((args) => Array.isArray(args?.kinds))
+  assert.ok(semanticCall, 'semantic-поиск должен передавать kinds')
+  assert.deepEqual(semanticCall.kinds, ['answer'])
+  assert.equal(semanticCall.status, 'verified')
+  assert.ok(Number(semanticCall.limit) >= 20, 'limit шире, чем top-10')
+})
+
 test('semantic-канал подключается после регистрации хука (embeddings-бандл монтируется позже) (082)', async (t) => {
   let calls = 0
   const channels = []
   const legalTitle = 'по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?'
   const { ctx, listener, dbDir } = setupHook(t, {
     entries: [{ kind: 'answer', class: 'cards', title: legalTitle, text: 'статья 105 УК РФ (убийство)', createdAt: Date.now(), updatedAt: Date.now() }],
-    config: { cascade: { enabled: true, semantic_threshold: 0.8 } },
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
     cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
     channels,
   })
@@ -1019,7 +1076,7 @@ test('semantic-канал ниже порога / не answer / чужие чи�
     let calls = 0
     const { listener, dbDir } = setupHook(t, {
       entries: item.entries.map((entry) => ({ createdAt: Date.now(), updatedAt: Date.now(), ...entry })),
-      config: { cascade: { enabled: true, semantic_threshold: 0.8 } },
+      config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
       cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
       channels: item.channels,
     })

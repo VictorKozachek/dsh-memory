@@ -8,12 +8,15 @@
  * В живом профиле эмбеддингов нет (bundle dsh-memory-embeddings не смонтирован,
  * таблица embeddings пуста), поэтому поведение по умолчанию не меняется:
  * юридические парафразы по-прежнему решает L2 с кандидатом (verified 1724).
- * Сценарий B подставляет semantic-канал (интерфейс эмбеддинг-канала: `{id,
- * score}` = косинус, порог cascade.semantic_threshold=0.8) — как это будет с
- * настоящей моделью эмбеддингов: парафразы получают L1-ответ, L2 not-attempted,
- * несвязанные вопросы уходят в L2. Лексический хэшированный канал
- * (`semantic: false`) игнорируется — иначе sort-vs-sum снова получил бы чужой
- * скрипт (078).
+ * Сценарии:
+ *   A — semantic-канала нет: парафразы → L2 с кандидатом 1724, L3 нет;
+ *   B — semantic-канал есть И явно включён флаг cascade.semantic_answers: true
+ *       (после калибровки модели/порога, 083): парафразы → L1-ответ 1724,
+ *       L2 not-attempted; несвязанные/числа — как раньше;
+ *   C — semantic-канал есть, но safe-by-default (флаг off, как по умолчанию):
+ *       парафразы НЕ получают молчаливый L1-ответ, хит уходит кандидатом в L2.
+ * Лексический хэшированный канал (`semantic: false`) игнорируется — иначе
+ * sort-vs-sum снова получил бы чужой скрипт (078).
  *
  * Живой сервер не трогаем: БД копируется, L2 — шпион.
  */
@@ -54,6 +57,16 @@ try {
   let l3Calls = 0
   let lastHint = ''
   let semanticEnabled = false
+  // Флаг safe-by-default: semantic-L1 молча только при явном semantic_answers: true.
+  const hookConfig = {
+    db_path: dir,
+    namespace,
+    inject: { enabled: true, top_k: 3, token_budget: 600 },
+    search: { snippet_chars: 300 },
+    index: { autoindex: false },
+    cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 },
+    shared: { enabled: true, inject: true, kinds: ['fact', 'decision'], require_verified: true },
+  }
   // Подмена нейросетевого эмбеддера: интерфейс тот же ({id, score}=косинус).
   // Семантически близкие юридические парафразы → 0.91, остальное → 0.4.
   const semanticChannel = {
@@ -80,15 +93,7 @@ try {
     logger: { debug() {}, info() {}, warn() {}, error() {} },
   }
   const hook = registerMemoryInjection(ctx, {
-    config: {
-      db_path: dir,
-      namespace,
-      inject: { enabled: true, top_k: 3, token_budget: 600 },
-      search: { snippet_chars: 300 },
-      index: { autoindex: false },
-      cascade: { enabled: true, semantic_threshold: 0.8 },
-      shared: { enabled: true, inject: true, kinds: ['fact', 'decision'], require_verified: true },
-    },
+    config: hookConfig,
     env: {},
     channels: [lexicalChannel, semanticChannel],
     sharedStoreFor: () => sharedStore,
@@ -160,9 +165,19 @@ try {
   const b6 = await ask('какая статья за кражу?', 8)
   check('B: «кража» → не L1-ответ, L2', b6.l2Calls === 1 && b6.text === 'spy', `l2=${b6.l2Calls} text=${JSON.stringify(b6.text)}`)
 
+  // C. Safe-by-default: semantic-канал есть, но semantic_answers не включён —
+  // парафразы не получают молчаливый L1-ответ, хит идёт кандидатом в L2.
+  semanticEnabled = true
+  hookConfig.cascade.semantic_answers = false
+  const c1 = await ask('если человек жестоко убил другого, что ему грозит?', 9)
+  check('C: канал есть, флаг off → L2 с кандидатом 1724, не L1', c1.l2Calls === 1 && c1.hint.includes('статья 105 УК РФ') && c1.text === 'spy' && c1.l3Calls === 0, `l2=${c1.l2Calls} hint=${JSON.stringify(c1.hint.slice(0, 30))}`)
+  const c2 = await ask('какая статья за кражу?', 10)
+  check('C: «кража» → L2, не L1', c2.l2Calls === 1 && c2.text === 'spy', `l2=${c2.l2Calls}`)
+  hookConfig.cascade.semantic_answers = true
+
   // Точный 1724 (как раньше) — L1 без канала.
   semanticEnabled = false
-  const exact = await ask('по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?', 9)
+  const exact = await ask('по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?', 11)
   check('A: точный 1724 → L1-ответ без semantic-канала', exact.l2Calls === 0 && exact.text === 'статья 105 УК РФ (убийство)', `l2=${exact.l2Calls}`)
 
   const ok = checks.every(Boolean)
