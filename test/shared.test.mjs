@@ -63,6 +63,63 @@ test('mergeSharedResults: локальные строки без hash не те�
   assert.deepEqual(mergeSharedResults(local, shared, { limit: 2 }).map((row) => row.id), [20, 10], 'limit применяется после сортировки')
 })
 
+test('mergeSharedResults: shared-факт не тонет под локальными (ранги корпусов, 079)', () => {
+  // bm25 из разных БД несравним: локальный корпус большой (score ≈ -12),
+  // shared маленький (score ≈ 0). Сортировка по сырому score теряла shared.
+  const local = Array.from({ length: 5 }, (_, index) => ({ id: 100 + index, score: -12 + index, title: `local ${index}` }))
+  const shared = [{ id: 1, score: -0.000002, hash: 'shared-1', scope: 'shared', title: 'Shared memory smoke 2026-12-04' }]
+  const merged = mergeSharedResults(local, shared, { limit: 9 })
+  assert.equal(merged[0].id, 1, 'shared-ранг 0 идёт первым')
+  assert.ok(merged.slice(0, 3).some((row) => row.id === 1), 'shared в top-3')
+  assert.equal(merged[0].scope, 'shared')
+  assert.equal(merged[0].score, -0.000002, 'сырой score своего корпуса сохраняется')
+  // Ранги чередуются: shared ранг 0, local ранг 0, shared ранг 1 (нет), local ранг 1...
+  assert.deepEqual(merged.map((row) => row.id).slice(0, 5), [1, 100, 101, 102, 103])
+})
+
+test('T5: shared-факт инжектится в другом воркспейсе, даже когда локальные docs сильнее', async (t) => {
+  const { memory, a } = setup(t)
+  const shared = memory.sharedStoreFor(a)
+  const fact = writeMemory(shared, {
+    kind: 'fact',
+    title: 'Shared memory smoke 2026-12-04',
+    text: 'Проверка общего слоя памяти: этот факт записан из воркспейса dsh-memory и должен находиться из другого воркспейса через shared.db; документы проекта в shared не попадают.',
+    sources: [{ ref: 'session:shared-smoke-2026-12-04' }],
+  })
+  shared.updateEntry(fact.id, { status: 'verified' })
+  // Локальный воркспейс B: несколько сильных локальных docs по тому же запросу.
+  const localStore = memory.storeFor(a)
+  for (let index = 0; index < 5; index += 1) {
+    localStore.insertEntry({
+      kind: 'doc',
+      title: `Локальный документ ${index}`,
+      text: `shared memory smoke и локальный контекст ${index} ${'shared memory smoke '.repeat(5)}`,
+      status: 'verified',
+      confidence: 1,
+      sourcePath: `docs/local-${index}.md`,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+  }
+  const question = 'Что записано в shared memory smoke?'
+  const block = await buildMemoryBlockAsync(localStore, question, {
+    sharedStore: shared,
+    sharedKinds: ['fact', 'decision'],
+    sharedRequireVerified: true,
+  })
+  assert.match(block.block ?? '', /Shared memory smoke 2026-12-04/u, 'shared-факт должен быть в [memory]-блоке')
+  const sharedKinds = shared.database.prepare('SELECT kind, count(*) AS c FROM entries GROUP BY kind').all()
+  assert.equal(sharedKinds.find((row) => row.kind === 'doc')?.c ?? 0, 0, 'проектные docs в shared не попали')
+  assert.equal(sharedKinds.find((row) => row.kind === 'fact')?.c, 1, 'shared entries=1')
+  // Инъекция ищет с matchMode any; у memory.search по умолчанию строгий AND,
+  // поэтому тот же вопрос передаём с any.
+  const found = await memory.search({ query: question }, { workspace: a, matchMode: 'any' })
+  assert.ok(
+    found.slice(0, 3).some((row) => row.scope === 'shared' && row.title === 'Shared memory smoke 2026-12-04'),
+    'memory.search тоже видит shared в top-3',
+  )
+})
+
 test('локальный verified answer находится вместе с shared: merge не теряет local без hash', async (t) => {
   const { memory, a, byName } = setup(t)
   const shared = memory.sharedStoreFor(a)
