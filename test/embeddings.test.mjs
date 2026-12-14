@@ -263,6 +263,13 @@ test('отчёт эмбеддингов: качество и латентнос�
   }
 })
 
+test('каналы объявляют семантику: local — lexical (semantic:false), async — semantic:true (082)', () => {
+  const local = createLocalChannel({ provider: { model: 'local-hash-128', embedOne: () => new Float32Array(128) }, model: 'local-hash-128' })
+  const remote = createAsyncChannel({ provider: { model: 'x', embed: async () => ({ vectors: [] }) }, model: 'x' })
+  assert.equal(local.semantic, false, 'хэшированные признаки — лексика, L1-ответу не доверяем')
+  assert.equal(remote.semantic, true, 'API/Ollama/ONNX — семантика')
+})
+
 test('локальный канал лениво досчитывает векторы для нового хранилища', (t) => {
   const store = tempStore(t)
   const id = add(store, 'Хранилище', 'Хранилище проекта живёт в SQLite').id
