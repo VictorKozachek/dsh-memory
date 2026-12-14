@@ -1005,6 +1005,61 @@ test('084 (ревью): исчерпанный облачный бюджет н�
   assert.equal(economy.budget_degraded, 1)
 })
 
+test('082+084: semantic-L1 с флагом отдаётся и при исчерпанном бюджете; с флагом off — деградация', async (t) => {
+  // Интеграция после merge 082/083/084: ранний L1-путь должен работать с async
+  // answerOnlySearch (082) и semantic_answers (по умолчанию false), а бюджет
+  // облака не должен мешать ни exact-, ни semantic-L1-ответу.
+  const legalTitle = 'по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?'
+  for (const item of [
+    { label: 'semantic_answers on', semanticAnswers: true, expectL1: true },
+    { label: 'semantic_answers off (default)', semanticAnswers: false, expectL1: false },
+  ]) {
+    let calls = 0
+    const seenArgs = []
+    const { ctx, listener, dbDir } = setupHook(t, {
+      entries: [{ kind: 'answer', class: 'cards', title: legalTitle, text: 'статья 105 УК РФ (убийство)', createdAt: Date.now(), updatedAt: Date.now() }],
+      config: {
+        cascade: { enabled: true, preset: 'triage', ...(item.semanticAnswers ? { semantic_answers: true, semantic_threshold: 0.8 } : {}) },
+        cloud_budget: { enabled: true, max_calls: 1 },
+      },
+      cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+      channels: [{ name: 'embeddings', semantic: true, search: (input) => { seenArgs.push(input); return [{ id: 1, score: 0.91 }] } }],
+    })
+    // Бюджет уже израсходован.
+    const seed = openStore({ dbPath: dbDir, namespace: 'demo' })
+    seed.recordMetric('economy', { namespace: 'demo', cloud_calls: 1 })
+    seed.close()
+    const question = 'а вот если сосед зашел в дом к соседу и убил его, что ждет убийцу?'
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(question)],
+      turn: 1,
+      step: 1,
+      signal: { aborted: false },
+    })
+    assert.equal(calls, 0, `${item.label}: облачный L2 при исчерпанном бюджете не вызывается`)
+    const stream = ctx.listeners.find((entry) => entry.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    if (item.expectL1) {
+      assert.equal(text, 'статья 105 УК РФ (убийство)', 'semantic-L1 отдаётся до бюджетного гейта (082+084)')
+      const store = openStore({ dbPath: dbDir, namespace: 'demo' })
+      t.after(() => store.close())
+      const economy = memoryStats(store).economy
+      assert.equal(economy.l1_answer_turns, 1)
+      assert.equal(economy.budget_degraded, 0, 'L1-ответ не деградация')
+      const semanticCall = seenArgs.find((args) => Array.isArray(args?.kinds))
+      assert.ok(semanticCall, 'semantic-поиск получил kinds (082+083)')
+      assert.deepEqual(semanticCall.kinds, ['answer'])
+      assert.equal(semanticCall.status, 'verified')
+    } else {
+      assert.match(text, /бюджет/u, 'без L1-ответа (semantic off) — бюджетная деградация')
+    }
+  }
+})
+
 test('084: локальный L2 NO_ANSWER → облачный L3 (1 cloud call); при исчерпании бюджета — деградация без L3', async (t) => {
   let calls = 0
   const { ctx, listener, dbDir } = setupHook(t, {
