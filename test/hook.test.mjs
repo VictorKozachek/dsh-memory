@@ -2145,6 +2145,87 @@ test('090: high-risk диагностика — список с диареей, 
   assert.equal(text, 'via-L2')
 })
 
+test('090 ДОП: «Кто написал Звёздную ночь?» не получает L1-ответ про Мону Лизу (L2); Mona Lisa → L1', async (t) => {
+  let calls = 0
+  const monaTitle = 'Кто написал Мону Лизу?'
+  const monaAnswer = 'Леонардо да Винчи, 1503–1519.'
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: monaTitle, text: monaAnswer, status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.95 }] }],
+  })
+  const ask = async (question, turn) => {
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(question)],
+      turn,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    return text.trim()
+  }
+  // 1) «Звёздная ночь» — тот же вопрос-шаблон, другой объект: не L1 «Мона Лиза».
+  assert.equal(await ask('Кто написал «Звёздную ночь»?', 1), 'via-L2')
+  assert.equal(calls, 1, 'key-entity-missing → L2')
+  // 2) Mona Lisa (exact-title) и парафраз «Кто автор «Моны Лизы»?» — L1.
+  assert.equal(await ask('Кто написал Мону Лизу?', 2), monaAnswer)
+  assert.equal(calls, 1, 'Mona Lisa — L1, L2 не вызывается')
+  assert.equal(await ask('Кто автор «Моны Лизы»?', 3), monaAnswer)
+  assert.equal(calls, 1, 'парафраз Mona Lisa — L1 по общей сущности')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const rejected = store.listMetrics({ event: 'answer-compat' }).filter((row) => row.payload.decision === 'rejected')
+  const starry = rejected.find((row) => row.payload.kind === 'factual' && row.payload.reason === 'key-entity-missing')
+  assert.ok(starry !== undefined, JSON.stringify(rejected.map((row) => row.payload)))
+  assert.ok(starry.payload.missing.includes('звёздну') && starry.payload.missing.includes('ноч'), JSON.stringify(starry.payload.missing))
+  assert.equal(store.database.prepare('SELECT status FROM entries WHERE title = ?').get(monaTitle).status, 'verified', 'trust-хранение не отключается')
+})
+
+test('090 ДОП: definition/factual контроль — фотосинтез → L1, чужая тема (гравитация) → L2', async (t) => {
+  let calls = 0
+  const title = 'Что такое фотосинтез?'
+  const answer = 'Процесс преобразования света в химическую энергию.'
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title, text: answer, status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.95 }] }],
+  })
+  const ask = async (question, turn) => {
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(question)],
+      turn,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    return text.trim()
+  }
+  assert.equal(await ask('Что такое фотосинтез?', 1), answer, 'exact-title L1')
+  assert.equal(calls, 0)
+  assert.equal(await ask('Объясни, что такое фотосинтез?', 2), answer, 'semantic-L1 на подходящем кандидате')
+  assert.equal(calls, 0, 'L2 не вызывался')
+  assert.equal(await ask('Что такое гравитация?', 3), 'via-L2', 'другая тема — не L1 фотосинтеза')
+  assert.equal(calls, 1, 'key-entity-missing → L2')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  const rejected = store.listMetrics({ event: 'answer-compat' }).filter((row) => row.payload.decision === 'rejected')
+  const wrongDefinition = rejected.find((row) => row.payload.kind === 'definition' && row.payload.reason === 'key-entity-missing')
+  assert.ok(wrongDefinition !== undefined, JSON.stringify(rejected.map((row) => row.payload)))
+  assert.ok(wrongDefinition.payload.missing.some((entity) => entity.startsWith('гравит')), JSON.stringify(wrongDefinition.payload.missing))
+})
+
 test('090: trust_l3 продолжает сохранять L3-ответ verified, но semantic-compat не отдаёт его на диагностический вопрос', async (t) => {
   let l2Calls = 0
   let l2Mode = 'NO_ANSWER'

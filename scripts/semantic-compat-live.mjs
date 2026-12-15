@@ -111,11 +111,20 @@ try {
   check('A: диагностический вопрос (тошнота+понос) → не L1 2114, ход в L2', diagnostic.l2Calls === 1 && diagnostic.text === 'spy', `l2=${diagnostic.l2Calls} text=${JSON.stringify(diagnostic.text)}`)
   const maybe = await askA('может ли это быть гастрит?', 3)
   check('A: «может ли это быть гастрит?» → не L1 2114, ход в L2', maybe.l2Calls === 1 && maybe.text === 'spy', `l2=${maybe.l2Calls} text=${JSON.stringify(maybe.text)}`)
+  // ДОП. P0: «Звёздная ночь» — тот же вопрос-шаблон, другой объект; не L1 Mona Lisa.
+  const starry = await askA('Кто написал «Звёздную ночь»?', 4)
+  check('A: «Кто написал Звёздную ночь?» → не L1 2122 (Мона Лиза), ход в L2', starry.l2Calls === 1 && starry.text === 'spy', `l2=${starry.l2Calls} text=${JSON.stringify(starry.text)}`)
+  const mona = await askA('Кто написал Мону Лизу?', 5)
+  check('A: «Кто написал Мону Лизу?» → L1 2122 (exact-title)', mona.l2Calls === 0 && mona.text === 'Леонардо да Винчи', `l2=${mona.l2Calls} text=${JSON.stringify(mona.text)}`)
+  const monaParaphrase = await askA('Кто автор «Моны Лизы»?', 6)
+  check('A: парафраз «Кто автор «Моны Лизы»?» → L1 2122 (key-entity мон/лиз)', monaParaphrase.l2Calls === 0 && monaParaphrase.text === 'Леонардо да Винчи', `l2=${monaParaphrase.l2Calls} text=${JSON.stringify(monaParaphrase.text)}`)
   const storeA2 = openStore({ dbPath: dir, namespace })
   const compatA = storeA2.listMetrics({ event: 'answer-compat' })
   const rejected = compatA.filter((row) => row.payload.decision === 'rejected')
   const diagReject = rejected.find((row) => row.payload.entry_id === 2114 && row.payload.reason === 'missing-entity')
   check('A: compat-отказ зафиксирован (missing-entity: diarrhea), косинус ≥ 0.8', diagReject !== undefined && diagReject.payload.missing.includes('diarrhea') && Number(diagReject.payload.score) >= 0.8, diagReject === undefined ? 'нет метрики' : `score=${diagReject.payload.score} kind=${diagReject.payload.kind} risk=${diagReject.payload.risk} missing=${JSON.stringify(diagReject.payload.missing)}`)
+  const starryReject = rejected.find((row) => row.payload.entry_id === 2122 && row.payload.kind === 'factual' && row.payload.reason === 'key-entity-missing')
+  check('A: factual key-entity-отказ для «Звёздной ночи» (score ≥ 0.8)', starryReject !== undefined && starryReject.payload.missing.includes('звёздну') && starryReject.payload.missing.includes('ноч') && Number(starryReject.payload.score) >= 0.8, starryReject === undefined ? 'нет метрики' : `score=${starryReject.payload.score} kind=${starryReject.payload.kind} reason=${starryReject.payload.reason} missing=${JSON.stringify(starryReject.payload.missing)}`)
   check('A: 2114 осталась verified (trust-хранение не отключается)', storeA2.getEntry(2114)?.status === 'verified', `status=${storeA2.getEntry(2114)?.status}`)
   storeA2.close()
 
@@ -136,12 +145,33 @@ try {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   })
+  const photoAnswer = 'Процесс преобразования света в химическую энергию.'
+  seed.insertEntry({
+    kind: 'answer',
+    class: 'cards',
+    title: 'Что такое фотосинтез?',
+    text: photoAnswer,
+    status: 'verified',
+    confidence: 1,
+    sourcePath: 'docs/bio.md',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  })
   const backfillB = await backfillEmbeddings({ store: seed, provider, model: E5_MODEL, batch_size: 16 })
   seed.close()
   console.log(`B: добавлен verified-ответ с вердиктом; e5-векторов досчитано ${backfillB.embedded}`)
   const askB = makeAsk(createAsyncChannel({ provider, model: E5_MODEL, weight: 0.1, log: () => {} }), bDir)
   const verdict = await askB('а не гастрит ли если есть тошнота и понос?', 1)
   check('B: диагностический вопрос получает L1-ответ с вердиктом (не список 2114)', verdict.l2Calls === 0 && verdict.text === verdictText, `l2=${verdict.l2Calls} text=${JSON.stringify(verdict.text.slice(0, 60))}`)
+  // ДОП. P0: definition-контроль — фотосинтез отвечается, гравитация не получает чужой L1.
+  const photo = await askB('Объясни, что такое фотосинтез?', 2)
+  check('B: definition «Объясни, что такое фотосинтез?» → L1 (semantic)', photo.l2Calls === 0 && photo.text === photoAnswer, `l2=${photo.l2Calls} text=${JSON.stringify(photo.text.slice(0, 60))}`)
+  const gravity = await askB('Что такое гравитация?', 3)
+  check('B: definition «Что такое гравитация?» → не L1 фотосинтез, ход в L2', gravity.l2Calls === 1 && gravity.text === 'spy', `l2=${gravity.l2Calls} text=${JSON.stringify(gravity.text)}`)
+  const storeB = openStore({ dbPath: bDir, namespace })
+  const gravityReject = storeB.listMetrics({ event: 'answer-compat' }).filter((row) => row.payload.decision === 'rejected').find((row) => row.payload.kind === 'definition' && row.payload.reason === 'key-entity-missing')
+  check('B: definition key-entity-отказ для «гравитации» (score ≥ 0.8)', gravityReject !== undefined && gravityReject.payload.missing.some((entity) => entity.startsWith('гравит')) && Number(gravityReject.payload.score) >= 0.8, gravityReject === undefined ? 'нет метрики' : `score=${gravityReject.payload.score} reason=${gravityReject.payload.reason} missing=${JSON.stringify(gravityReject.payload.missing)}`)
+  storeB.close()
 
   const ok = checks.every(Boolean)
   console.log(ok ? '\nPASS' : '\nFAIL')

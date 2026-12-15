@@ -93,6 +93,26 @@ test('090: high-risk диагностика — нужен вердикт, а н
   assert.ok(missingToshn.missing.includes('тошнот'))
 })
 
+test('090 ДОП: длинный отчёт с цитатой вопроса в конце не становится L1-ответом', () => {
+  const filler = 'Отчёт о задаче и её проверке, детали и метрики. '.repeat(20)
+  const report = answerCompatibility({
+    query: 'а не гастрит ли если есть тошнота и понос?',
+    title: 'Доска: карточка #090 Semantic L1',
+    text: `${filler} Вопрос из отчёта: гастрит, тошнота и понос. Возможно, это гастрит.`,
+  })
+  assert.equal(report.kind, 'diagnostic')
+  assert.equal(report.compatible, false)
+  assert.equal(report.reason, 'missing-entity')
+  assert.ok(report.missing.includes('diarrhea'))
+  // Короткий ответ с темой в начале проходит (как 2114-список/вердикт).
+  const short = answerCompatibility({
+    query: 'а не гастрит ли если есть тошнота и понос?',
+    title: 'Может ли быть гастрит при тошноте и поносе?',
+    text: 'Возможно, это гастрит, но тошнота и понос бывают и при других заболеваниях; нужен врач.',
+  })
+  assert.equal(short.compatible, true)
+})
+
 test('090: comparison / low-risk yes-no / definition-procedural-factual', () => {
   const comparison = answerCompatibility({ query: 'чем отличается гастрит от язвы?', title: 'Гастрит', text: 'Гастрит — воспаление слизистой; отличается от язвы глубиной поражения.' })
   assert.equal(comparison.compatible, true)
@@ -106,8 +126,54 @@ test('090: comparison / low-risk yes-no / definition-procedural-factual', () => 
   assert.equal(yesNo.compatible, true)
   assert.equal(answerCompatibility({ query: 'можно ли использовать кэш в проекте?', title: 'Кэш', text: 'первый, второй, третий' }).compatible, false)
 
-  // factual/definition/procedural не ужесточаются (числа/оператор — 080/088, guard — 086).
-  for (const query of ['сколько будет 47 × 19?', 'что такое фотосинтез?', 'как настроить shared-память?', 'кто написал Мону Лизу?']) {
-    assert.equal(answerCompatibility({ query, title: 'Тема', text: 'ответ без сущностей' }).compatible, true, query)
+  // factual/definition/procedural: числа/оператор — 080/088, но ключевая
+  // сущность вопроса (тема/имя) обязательна: иначе «Кто написал Звёздную
+  // ночь?» получал бы ответ про «Мону Лизу».
+  assert.equal(answerCompatibility({ query: 'сколько будет 47 × 19?', title: 'Тема', text: 'ответ без сущностей' }).compatible, true, 'чисел в сущностях нет — решают 080/088')
+  for (const [query, title, text] of [
+    ['что такое фотосинтез?', 'Определение', 'Процесс преобразования света.'],
+    ['кто написал «Звёздную ночь»?', 'Кто написал Мону Лизу?', 'Леонардо да Винчи'],
+    ['как настроить shared-память?', 'Инструкция', 'Шаги без темы'],
+  ]) {
+    const result = answerCompatibility({ query, title, text })
+    assert.equal(result.compatible, false, query)
+    assert.equal(result.reason, 'key-entity-missing', query)
   }
+})
+
+test('090 ДОП: factual/definition/procedural — ключевая сущность вопроса обязательна (Звёздная ночь vs Мона Лиза)', () => {
+  const mona = { title: 'Кто написал Мону Лизу?', text: 'Леонардо да Винчи, 1503–1519.' }
+  const starry = answerCompatibility({ query: 'Кто написал «Звёздную ночь»?', ...mona })
+  assert.equal(starry.kind, 'factual')
+  assert.equal(starry.compatible, false)
+  assert.equal(starry.reason, 'key-entity-missing')
+  assert.deepEqual(starry.missing, ['звёздну', 'ноч'])
+  assert.equal(answerCompatibility({ query: 'Кто написал Мону Лизу?', ...mona }).compatible, true)
+  assert.equal(answerCompatibility({ query: 'Кто автор «Моны Лизы»?', ...mona }).compatible, true, 'сущность «лиз» общая, вопрос про тот же объект')
+
+  // Тот же вопрос-шаблон про другой объект с подходящим кандидатом — проходит.
+  const vangogh = { title: 'Винсент ван Гог', text: '«Звёздная ночь», 1889.' }
+  assert.equal(answerCompatibility({ query: 'Кто написал «Звёздную ночь»?', ...vangogh }).compatible, true)
+
+  // definition: тема должна быть в кандидате.
+  assert.equal(answerCompatibility({ query: 'Что такое фотосинтез?', title: 'Что такое фотосинтез?', text: 'Процесс преобразования света.' }).compatible, true)
+  assert.equal(answerCompatibility({ query: 'Объясни, что такое фотосинтез?', title: 'Что такое фотосинтез?', text: 'Процесс.' }).compatible, true)
+  const wrongDefinition = answerCompatibility({ query: 'Что такое фотосинтез?', title: 'Определение', text: 'Процесс преобразования света.' })
+  assert.equal(wrongDefinition.compatible, false)
+  assert.equal(wrongDefinition.reason, 'key-entity-missing')
+
+  // procedural: тема в кандидате обязательна.
+  assert.equal(answerCompatibility({ query: 'Как настроить shared-память?', title: 'Как настроить shared-память?', text: 'Шаги...' }).compatible, true)
+  assert.equal(answerCompatibility({ query: 'Как настроить shared-память?', title: 'Инструкция', text: 'Шаги без темы' }).compatible, false)
+
+  // Контроль 082: юридический парафраз «сосед убил соседа» → статья 105
+  // проходит по общей сущности «убил» (хотя дословных сущностей вопроса нет).
+  const legal = answerCompatibility({
+    query: 'а вот если сосед зашел в дом к соседу и убил его, что ждет убийцу?',
+    title: 'по какой статье будет проводиться следственное мероприятие, если человек убил другого человека?',
+    text: 'статья 105 УК РФ (убийство)',
+  })
+  assert.equal(legal.kind, 'factual')
+  assert.equal(legal.compatible, true)
+  assert.ok(legal.missing.includes('сосед'))
 })
