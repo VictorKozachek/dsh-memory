@@ -2050,6 +2050,137 @@ test('088/081: оператор учитывается в hint для L2 (сум
   assert.equal(String(seen[5]?.hint ?? ''), '', '46×19 — кандидата нет')
 })
 
+test('090: голый список симптомов не отвечает на диагностический вопрос (semantic-L1 → L2), «симптомы гастрита» — L1', async (t) => {
+  let calls = 0
+  const symptoms = 'боль или жжение в верхней части живота, тошнота, рвота, снижение аппетита, вздутие, отрыжка, чувство переполнения после еды, изжога.'
+  const legalTitle = 'назови симптомы гастрита'
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: legalTitle, text: symptoms, status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+  })
+  const ask = async (question, turn) => {
+    await runHook(listener, {
+      agent: mockAgent({ cwd: dbDir }),
+      messages: [userMessage(question)],
+      turn,
+      step: 1,
+      signal: { aborted: false },
+    })
+    const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    return text.trim()
+  }
+  // 1) «какие симптомы гастрита?» — L1 2114-подобный ответ, как раньше.
+  assert.equal(await ask('какие симптомы гастрита?', 1), symptoms)
+  assert.equal(calls, 0, 'list-вопрос → L1, L2 не вызывается')
+  // 2) Диагностический вопрос с тошнотой и поносом — не список 2114 (нет диареи).
+  assert.equal(await ask('а не гастрит ли если есть тошнота и понос?', 2), 'via-L2')
+  assert.equal(calls, 1, 'диагностика с отсутствующей сущностью → L2')
+  // 3) «может ли это быть гастрит?» — список симптомов без вердикта не ответ.
+  assert.equal(await ask('может ли это быть гастрит?', 3), 'via-L2')
+  assert.equal(calls, 2, 'диагностика/да-нет без вердикта → L2')
+  const store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  assert.equal(store.database.prepare('SELECT status FROM entries WHERE title = ?').get(legalTitle).status, 'verified', 'trust-хранение записи не отключается')
+  const compat = store.listMetrics({ event: 'answer-compat' })
+  const rejected = compat.filter((row) => row.payload.decision === 'rejected')
+  assert.ok(rejected.some((row) => row.payload.reason === 'missing-entity' && row.payload.missing.includes('diarrhea')), JSON.stringify(rejected.map((row) => row.payload)))
+  assert.ok(rejected.some((row) => row.payload.reason === 'list-answer-for-question'), JSON.stringify(rejected.map((row) => row.payload)))
+  assert.ok(compat.some((row) => row.payload.decision === 'accepted' && row.payload.kind === 'list'), 'list-вопрос прошёл compat')
+})
+
+test('090: verified-ответ, реально отвечающий на диагностический вопрос (диарея + вердикт), остаётся L1', async (t) => {
+  let calls = 0
+  const answer = 'Возможно, это гастрит, но тошнота и понос бывают и при других заболеваниях; нужен врач.'
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: 'Может ли быть гастрит при тошноте и поносе?', text: answer, status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.95 }] }],
+  })
+  const question = 'а не гастрит ли если есть тошнота и понос?'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 0, 'подходящий verified-ответ отдаётся из semantic-L1')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, answer)
+})
+
+test('090: high-risk диагностика — список с диареей, но без вердикта, всё равно L2', async (t) => {
+  let calls = 0
+  const { ctx, listener, dbDir } = setupHook(t, {
+    entries: [{ kind: 'answer', class: 'cards', title: 'Симптомы гастрита', text: 'тошнота, понос, рвота, снижение аппетита', status: 'verified', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 } },
+    cascadeProviders: { l2: () => { calls += 1; return { answer: 'ANSWER: via-L2', tokensSavedEstimate: 3 } } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+  })
+  const question = 'а не гастрит ли если есть тошнота и понос?'
+  await runHook(listener, {
+    agent: mockAgent({ cwd: dbDir }),
+    messages: [userMessage(question)],
+    turn: 1,
+    step: 1,
+    signal: { aborted: false },
+  })
+  assert.equal(calls, 1, 'high-risk список без вердикта — не L1-ответ')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'via-L2')
+})
+
+test('090: trust_l3 продолжает сохранять L3-ответ verified, но semantic-compat не отдаёт его на диагностический вопрос', async (t) => {
+  let l2Calls = 0
+  let l2Mode = 'NO_ANSWER'
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [],
+    config: { cascade: { enabled: true, semantic_answers: true, semantic_threshold: 0.8 }, consolidation: { trust_l3: true }, retention: { autowrite_per_turn: 5 } },
+    cascadeProviders: { l2: () => { l2Calls += 1; return l2Mode === 'ANSWER' ? { answer: 'L2-ответ', tokensSavedEstimate: 1 } : 'NO_ANSWER' } },
+    channels: [{ name: 'embeddings', semantic: true, search: () => [{ id: 1, score: 0.99 }] }],
+  })
+  // 1) L3-ответ про гастрит сохраняется trust-режимом как verified.
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage('Чем лечить гастрит у кошки?')], turn: 1, step: 1, signal: { aborted: false } })
+  const assistant = ctx.listeners.find((item) => item.event === 'agent/assistant-stream')
+  assistant.handler({ frame: { type: 'start', attemptId: 'a-1', turn: 1, step: 1 } })
+  assistant.handler({ frame: { type: 'chunk', attemptId: 'a-1', chunk: { type: 'text-delta', text: 'Диета и наблюдение у ветеринара.' } } })
+  assistant.handler({ frame: { type: 'end', attemptId: 'a-1' } })
+  let store = openStore({ dbPath: dbDir, namespace })
+  const trusted = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L3' ORDER BY id DESC LIMIT 1").get()
+  assert.equal(trusted.status, 'verified', 'trust_l3 сохранён')
+  store.close()
+
+  // 2) Диагностический вопрос не получает этот список как L1 — L2.
+  l2Mode = 'ANSWER'
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage('а не гастрит ли если есть тошнота и понос?')], turn: 2, step: 1, signal: { aborted: false } })
+  assert.equal(l2Calls, 2, 'diagnostic → L2, не trust-verified L1')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('а не гастрит ли если есть тошнота и понос?')] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text, 'L2-ответ')
+  store = openStore({ dbPath: dbDir, namespace })
+  t.after(() => store.close())
+  assert.equal(store.getEntry(trusted.id).status, 'verified', 'trust-запись остаётся verified (хранение не отключается)')
+  assert.ok(store.listMetrics({ event: 'answer-compat' }).some((row) => row.payload.decision === 'rejected'), 'compat-отказ зафиксирован в метрике')
+})
+
 test('082+088: semantic-L1 проверяет оператор (сумма 47 и 19 не получает 893 по косинусу)', async (t) => {
   const legalTitle = 'Сколько будет 47 × 19?'
   for (const item of [
