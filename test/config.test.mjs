@@ -77,6 +77,7 @@ test('дефолты повторяют блок dsh-memory из README', () => 
   })
   assert.deepEqual(config.embeddings, { enabled: false, model: '' })
   assert.deepEqual(config.verify, { require_source_for_verified: true })
+  assert.deepEqual(config.consolidation, { enabled: true, explicit_remember: true, source_backed: true, consensus: true, trust_l3: false, trust_l2: false })
   assert.deepEqual(config.cascade, {
     enabled: false,
     preset: 'triage',
@@ -128,6 +129,7 @@ test('конфиг ряда накладывается поверх дефолт
     index: { include: ['docs/**/*.md', 'README.md'], autoindex: false, max_files: 100, max_bytes: 1024, refresh_ttl_ms: 5000, probe_ttl_ms: 1000 },
     embeddings: { enabled: true, model: 'text-embedding-3-small' },
     verify: { require_source_for_verified: false },
+    consolidation: { enabled: false, explicit_remember: false, source_backed: false, consensus: false, trust_l3: true, trust_l2: true },
     cascade: { enabled: true, model: 'cheap-model', max_tokens: 200, timeout_ms: 12_000, semantic_threshold: 0.6, semantic_answers: true, semantic_guard: '/tmp/guard.json' },
     router: { enabled: true, confidence_threshold: 0.8, timeout_ms: 250 },
     cloud_budget: { enabled: true, max_calls: 7, window_ms: 30_000, local_providers: ['ollama'], l3_cloud: false, price_in_per_1k: 0.1, price_out_per_1k: 0.2, exhausted_message: 'лимит' },
@@ -154,6 +156,7 @@ test('конфиг ряда накладывается поверх дефолт
   assert.equal(config.index.autoindex, false)
   assert.deepEqual(config.embeddings, { enabled: true, model: 'text-embedding-3-small' })
   assert.equal(config.verify.require_source_for_verified, false)
+  assert.deepEqual(config.consolidation, { enabled: false, explicit_remember: false, source_backed: false, consensus: false, trust_l3: true, trust_l2: true })
   assert.deepEqual(config.cascade, {
     enabled: true,
     preset: 'triage',
@@ -206,6 +209,7 @@ test('каждое невалидное поле заменяется дефол
     index: { include: 'README.md', exclude: [1], max_chunk_tokens: '800', max_files: 0, max_bytes: -1, refresh_ttl_ms: 0, probe_ttl_ms: 0, autoindex: 'yes' },
     embeddings: 'off',
     verify: { require_source_for_verified: 'no' },
+    consolidation: { enabled: 'yes', explicit_remember: 1, source_backed: 'no', consensus: 0, trust_l3: 'yes', trust_l2: 1 },
     cascade: { enabled: 'yes', preset: 7, model: 42, max_tokens: 0, timeout_ms: 0, semantic_threshold: 2, semantic_answers: 'yes', semantic_guard: 42, write_back: 'no' },
     router: { enabled: 'yes', confidence_threshold: 2, timeout_ms: 0 },
     cloud_budget: { enabled: 'yes', max_calls: -1, window_ms: 0, local_providers: [1], l3_cloud: 'no', price_in_per_1k: -1, price_out_per_1k: 'x', exhausted_message: 7 },
@@ -233,6 +237,12 @@ test('каждое невалидное поле заменяется дефол
     'index.autoindex',
     'embeddings',
     'verify.require_source_for_verified',
+    'consolidation.enabled',
+    'consolidation.explicit_remember',
+    'consolidation.source_backed',
+    'consolidation.consensus',
+    'consolidation.trust_l3',
+    'consolidation.trust_l2',
     'cascade.enabled',
     'cascade.preset',
     'cascade.model',

@@ -43,9 +43,10 @@ function setup(t, { withTools = true, config = {} } = {}) {
   return { dir, memory, registered, byName, exec }
 }
 
-test('apply регистрирует пять memory.* с входными схемами и описаниями', (t) => {
+test('apply регистрирует шесть memory.* с входными схемами и описаниями', (t) => {
   const { registered, byName } = setup(t)
   assert.deepEqual(registered.map((definition) => definition.name).sort(), [
+    'memory_demote',
     'memory_invalidate',
     'memory_search',
     'memory_stats',
@@ -73,7 +74,7 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.deepEqual(item.properties.status.enum, ['verified', 'draft'])
   const statsSchema = byName.get('memory_stats').output.schema
   assert.deepEqual(Object.keys(statsSchema.properties).sort(), [
-    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_source_tokens', 'by_status', 'class_counts', 'db_bytes', 'dispatch', 'drafts_aged', 'economy', 'entries',
+    'archived', 'avg_search_ms', 'by_author', 'by_namespace', 'by_source', 'by_source_tokens', 'by_status', 'class_counts', 'consolidation', 'db_bytes', 'dispatch', 'drafts_aged', 'economy', 'entries',
     'hit_rate', 'indexer_chunks', 'injected_tokens', 'knowledge_draft', 'knowledge_entries', 'knowledge_verified',
     'namespace', 'net_tokens', 'p50_search_ms', 'p95_search_ms', 'quota_limit', 'quota_remaining', 'quota_reset_at',
     'saved_basis', 'saved_retrieval_tokens', 'saved_route_tokens', 'search_count', 'search_hits', 'shared',
@@ -94,6 +95,8 @@ test('apply регистрирует пять memory.* с входными сх�
   assert.ok(byName.get('memory_write').parameters.required.includes('kind'))
   assert.deepEqual(byName.get('memory_write').parameters.properties.status.enum, ['draft'])
   assert.ok(byName.get('memory_verify').parameters.required.includes('verified_by'))
+  assert.ok(byName.get('memory_demote').parameters.required.includes('id'))
+  assert.deepEqual(Object.keys(statsSchema.properties.consolidation.properties).sort(), ['auto_verified', 'by_rule', 'demoted', 'draft', 'rejected', 'trusted'])
   assert.equal(typeof byName.get('memory_stats').execute, 'function')
 })
 
@@ -149,6 +152,27 @@ test('memory_verify и memory_invalidate execute', async (t) => {
   assert.equal(affected.affected, 1)
 })
 
+test('memory_demote: verified → draft (откат), аудит и ошибка на неизвестном id', async (t) => {
+  const { byName, exec, memory, dir } = setup(t)
+  const written = await byName.get('memory_write').execute({
+    title: 'Для отката',
+    text: 'текст для demote',
+    kind: 'fact',
+    sources: [{ path: 'docs/demote.md' }],
+  }, exec)
+  const verified = await byName.get('memory_verify').execute({ id: written.id, verified_by: 'reviewer' }, exec)
+  assert.equal(verified.status, 'verified')
+  const demoted = await byName.get('memory_demote').execute({ id: written.id, reason: 'ошибка' }, exec)
+  assert.deepEqual(demoted, { id: written.id, status: 'draft' })
+  const store = memory.storeFor(dir)
+  assert.equal(store.getEntry(written.id).status, 'draft')
+  const audit = store.listMetrics({ event: 'consolidation' }).find((row) => row.payload.decision === 'demoted')
+  assert.ok(audit, 'аудит demoted записан')
+  assert.equal(audit.payload.reason, 'ошибка')
+  assert.equal(audit.payload.by, 'human')
+  await assert.rejects(() => byName.get('memory_demote').execute({ id: 999999, reason: 'x' }, exec), /не найдена/u)
+})
+
 test('memory_stats и ошибки инструментов: ошибка не ломает регистрацию', async (t) => {
   const { byName, exec } = setup(t)
   const stats = await byName.get('memory_stats').execute({}, exec)
@@ -174,7 +198,7 @@ test('memory_stats и ошибки инструментов: ошибка не �
     () => byName.get('memory_verify').execute({ id: 999, verified_by: 'session-1' }, exec),
     /verified_by/,
   )
-  assert.equal(byName.size, 5)
+  assert.equal(byName.size, 6)
 })
 
 test('без сервиса tools плагин грузится и не регистрирует инструменты', (t) => {
@@ -289,13 +313,13 @@ test('tools появляется после apply: ctx.inject дожидаетс
   }
   // Сервис tools появляется позже; callback получает контекст с tools.
   callbacks[0]({ tools })
-  assert.equal(registered.length, 5)
+  assert.equal(registered.length, 6)
   assert.deepEqual(registered.map((definition) => definition.name).sort(), [
-    'memory_invalidate', 'memory_search', 'memory_stats', 'memory_verify', 'memory_write',
+    'memory_demote', 'memory_invalidate', 'memory_search', 'memory_stats', 'memory_verify', 'memory_write',
   ])
   // Повторный callback (пересоздание сервиса) не дублирует регистрацию.
   callbacks[0]({ tools })
-  assert.equal(registered.length, 5)
+  assert.equal(registered.length, 6)
 })
 
 test('без tools и без inject apply не падает', (t) => {
@@ -323,7 +347,7 @@ test('повторный apply на том же контексте не дубл
   }
   plugin.apply(ctx, { db_path: dir, namespace: 'demo' })
   plugin.apply(ctx, { db_path: dir, namespace: 'demo' })
-  assert.equal(registered.length, 5)
+  assert.equal(registered.length, 6)
 })
 
 test('cleanup/reload на том же ctx снова регистрирует memory.*; поздний callback после dispose — нет', (t) => {
@@ -344,14 +368,14 @@ test('cleanup/reload на том же ctx снова регистрирует me
     logger: { debug: () => {}, info: () => {}, warn: () => {} },
   }
   plugin.apply(ctx, { db_path: dir, namespace: 'demo' })
-  assert.equal(active.size, 5)
+  assert.equal(active.size, 6)
   for (const cleanup of cleanups.splice(0)) {
     const dispose = cleanup()
     if (typeof dispose === 'function') dispose()
   }
   assert.equal(active.size, 0)
   plugin.apply(ctx, { db_path: dir, namespace: 'demo' })
-  assert.equal(active.size, 5, 'после cleanup/reload инструменты должны вернуться')
+  assert.equal(active.size, 6, 'после cleanup/reload инструменты должны вернуться')
 
   // Поздний ctx.inject callback после выгрузки не должен регистрировать.
   const lateCallbacks = []
