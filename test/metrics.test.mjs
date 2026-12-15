@@ -186,7 +186,7 @@ test('stats на пустой базе — нули, без NaN и исключ�
       budget_exhausted: 0,
       budget_degraded: 0,
     },
-    consolidation: { auto_verified: 0, draft: 0, rejected: 0, demoted: 0, by_rule: {} },
+    consolidation: { auto_verified: 0, trusted: 0, draft: 0, rejected: 0, demoted: 0, by_rule: {} },
   })
 })
 

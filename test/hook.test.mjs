@@ -774,6 +774,133 @@ test('089: ложный ответ на тот же вопрос (конфлик
   assert.equal(l2Calls, 2)
 })
 
+test('089: trust_l3:true — L3-ответ auto-verified (model:l3) даже high-risk → L1 без кнопок; demote возвращает draft', async (t) => {
+  let l2Calls = 0
+  let l2Mode = 'NO_ANSWER'
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [],
+    config: { cascade: { enabled: true }, consolidation: { trust_l3: true }, retention: { autowrite_per_turn: 5 } },
+    cascadeProviders: { l2: () => { l2Calls += 1; return l2Mode === 'ANSWER' ? { answer: 'L2-ответ', tokensSavedEstimate: 1 } : 'NO_ANSWER' } },
+  })
+  const question = 'Чем лечить гастрит у кошки?'
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 1, step: 1, signal: { aborted: false } })
+  sendAssistantAnswer(ctx, { turn: 1, answer: 'Диета и наблюдение у ветеринара.' })
+  let store = openStore({ dbPath: dbDir, namespace })
+  const entry = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L3' ORDER BY id DESC LIMIT 1").get()
+  assert.ok(entry)
+  assert.equal(entry.status, 'verified', 'trust_l3 → auto-verified без кнопок')
+  const audit = store.listMetrics({ event: 'consolidation' }).at(-1).payload
+  assert.equal(audit.rule, 'trust-l3')
+  assert.equal(audit.verified_by, 'model:l3')
+  assert.equal(audit.risk, 'high', 'trust_l3 покрывает и медицину')
+  assert.equal(audit.layer, 'L3')
+  store.close()
+
+  // Следующий тот же вопрос → L1 (без verify/кнопок).
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 2, step: 1, signal: { aborted: false } })
+  assert.equal(l2Calls, 1, 'L1-ответ: L2 не вызывался')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text.trim(), 'Диета и наблюдение у ветеринара.')
+
+  // Откат trust-verified → draft; ход снова идёт в L2 (L1 не отдаёт draft).
+  store = openStore({ dbPath: dbDir, namespace })
+  const demoted = demoteMemory(store, { id: entry.id, reason: 'откат trust-ответа' })
+  assert.deepEqual(demoted, { id: entry.id, status: 'draft' })
+  const demotedAudit = store.listMetrics({ event: 'consolidation' }).at(-1).payload
+  assert.equal(demotedAudit.decision, 'demoted')
+  store.close()
+  l2Mode = 'ANSWER'
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 3, step: 1, signal: { aborted: false } })
+  assert.equal(l2Calls, 2, 'после demote draft не L1 — L2 вызывается')
+  let text2 = ''
+  for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text2 += chunk.text
+  }
+  assert.equal(text2.trim(), 'L2-ответ')
+})
+
+test('089: trust_l2 — отдельный флаг: по умолчанию L2 draft; при trust_l2:true → auto-verified model:l2 → L1', async (t) => {
+  const question = 'Какая столица Австралии?'
+  // 1) safe default: trust_l2 нет → L2-draft
+  {
+    let l2Calls = 0
+    const { listener, dbDir, namespace } = setupHook(t, {
+      entries: [],
+      config: { cascade: { enabled: true } },
+      cascadeProviders: { l2: () => { l2Calls += 1; return { answer: 'столица Австралии — Канберра', tokensSavedEstimate: 1 } } },
+    })
+    await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 1, step: 1, signal: { aborted: false } })
+    const store = openStore({ dbPath: dbDir, namespace })
+    const entry = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L2' ORDER BY id DESC LIMIT 1").get()
+    assert.equal(entry.status, 'draft', 'L2 по умолчанию не verified')
+    assert.equal(store.listMetrics({ event: 'consolidation' }).at(-1).payload.decision, 'draft')
+    store.close()
+    await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 2, step: 1, signal: { aborted: false } })
+    assert.equal(l2Calls, 2, 'draft не отдаётся из L1')
+  }
+  // 2) trust_l2: true → L2 auto-verified model:l2 → L1
+  {
+    let l2Calls = 0
+    const { ctx, listener, dbDir, namespace } = setupHook(t, {
+      entries: [],
+      config: { cascade: { enabled: true }, consolidation: { trust_l2: true } },
+      cascadeProviders: { l2: () => { l2Calls += 1; return { answer: 'столица Австралии — Канберра', tokensSavedEstimate: 1 } } },
+    })
+    await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 1, step: 1, signal: { aborted: false } })
+    const store = openStore({ dbPath: dbDir, namespace })
+    const entry = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L2' ORDER BY id DESC LIMIT 1").get()
+    assert.equal(entry.status, 'verified', 'trust_l2 → auto-verified')
+    const audit = store.listMetrics({ event: 'consolidation' }).at(-1).payload
+    assert.equal(audit.rule, 'trust-l2')
+    assert.equal(audit.verified_by, 'model:l2')
+    assert.equal(audit.layer, 'L2')
+    store.close()
+    await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 2, step: 1, signal: { aborted: false } })
+    assert.equal(l2Calls, 1, 'L1-ответ: L2 не вызывается')
+    const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+    let text = ''
+    for await (const chunk of stream.handler({ messages: [userMessage(question)] }, () => { throw new Error('L3 не должен вызываться') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    assert.equal(text.trim(), 'столица Австралии — Канберра')
+  }
+})
+
+test('089: trust не перетирает verified: ложный L3-ответ → rejected/conflict, L1 остаётся 893', async (t) => {
+  let l2Calls = 0
+  const { ctx, listener, dbDir, namespace } = setupHook(t, {
+    entries: [{ kind: 'answer', title: 'Сколько будет 47 × 19?', text: '893', status: 'verified', sourcePath: 'docs/math.md', createdAt: Date.now(), updatedAt: Date.now() }],
+    config: { cascade: { enabled: true }, consolidation: { trust_l3: true, trust_l2: true }, retention: { autowrite_per_turn: 5 } },
+    cascadeProviders: { l2: () => { l2Calls += 1; return 'NO_ANSWER' } },
+  })
+  const question = 'Чему равно произведение 47 и 19?'
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage(question)], turn: 1, step: 1, signal: { aborted: false } })
+  sendAssistantAnswer(ctx, { turn: 1, answer: '7006652' })
+  let store = openStore({ dbPath: dbDir, namespace })
+  const wrong = store.database.prepare("SELECT * FROM entries WHERE author = 'cascade:L3' ORDER BY id DESC LIMIT 1").get()
+  assert.equal(wrong.status, 'draft', 'конфликт при trust → draft, не verified')
+  const audit = store.listMetrics({ event: 'consolidation' }).at(-1).payload
+  assert.equal(audit.decision, 'rejected')
+  assert.equal(audit.rule, 'conflict')
+  const verified = store.database.prepare("SELECT * FROM entries WHERE title = 'Сколько будет 47 × 19?'").get()
+  assert.equal(verified.status, 'verified')
+  assert.equal(verified.text, '893', 'проверенный ответ не перетёрт')
+  store.close()
+  // L1 по-прежнему отдаёт 893, L2 не вызывается.
+  await runHook(listener, { agent: mockAgent({ cwd: dbDir }), messages: [userMessage('Сколько будет 47 × 19?')], turn: 2, step: 1, signal: { aborted: false } })
+  assert.equal(l2Calls, 1, 'L1-ответ 893 остался')
+  const stream = ctx.listeners.find((item) => item.event === 'llm/stream')
+  let text = ''
+  for await (const chunk of stream.handler({ messages: [userMessage('Сколько будет 47 × 19?')] }, () => { throw new Error('L3 не должен вызываться') })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  assert.equal(text.trim(), '893')
+})
+
 test('089: demote verified → draft: L1 перестаёт отвечать, аудит/статистика', async (t) => {
   let l2Calls = 0
   const { ctx, listener, dbDir, namespace } = setupHook(t, {

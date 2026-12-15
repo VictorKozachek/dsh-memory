@@ -96,7 +96,7 @@ test('apply регистрирует шесть memory.* с входными с�
   assert.deepEqual(byName.get('memory_write').parameters.properties.status.enum, ['draft'])
   assert.ok(byName.get('memory_verify').parameters.required.includes('verified_by'))
   assert.ok(byName.get('memory_demote').parameters.required.includes('id'))
-  assert.deepEqual(Object.keys(statsSchema.properties.consolidation.properties).sort(), ['auto_verified', 'by_rule', 'demoted', 'draft', 'rejected'])
+  assert.deepEqual(Object.keys(statsSchema.properties.consolidation.properties).sort(), ['auto_verified', 'by_rule', 'demoted', 'draft', 'rejected', 'trusted'])
   assert.equal(typeof byName.get('memory_stats').execute, 'function')
 })
 

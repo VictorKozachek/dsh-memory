@@ -21,6 +21,7 @@ import {
 } from '../lib/consolidation.js'
 import { memoryStats } from '../lib/metrics.js'
 import { openStore } from '../lib/store.js'
+import { verifyMemory } from '../lib/verify.js'
 import { writeMemory } from '../lib/write.js'
 
 const NOW = 1_700_000_000_000
@@ -214,6 +215,67 @@ test('089: конфликт с verified (тот же вопрос, другой 
   assert.equal(findConflict(store, store.getEntry(plus)), null)
 })
 
+test('089: trust-режим — trust_l3/trust_l2 auto-verified (включая high-risk); по умолчанию выключен; конфликт важнее trust', (t) => {
+  const store = tempStore(t)
+  // safe default: trust-флагов нет → L3 high-risk остаётся draft
+  const medDraft = draft(store, { title: 'Чем лечить гастрит у кошки?', text: 'Диета', author: 'cascade:L3' })
+  assert.equal(consolidateMemory(store, { entryId: medDraft, layer: 'L3', now: () => NOW }).decision, 'draft')
+
+  // trust_l3: true → L3 auto-verified model:l3, включая медицину
+  const medTrustId = writeMemory(store, { kind: 'answer', title: 'Чем лечить гастрит у кошки?', text: 'Диета и наблюдение у ветеринара.', sources: [{ ref: 'cascade:L3' }], author: 'cascade:L3' }, { now: () => NOW }).id
+  const medTrust = consolidateMemory(store, { entryId: medTrustId, layer: 'L3', config: { trust_l3: true }, now: () => NOW })
+  assert.equal(medTrust.decision, 'verified')
+  assert.equal(medTrust.rule, 'trust-l3')
+  assert.equal(medTrust.verified_by, 'model:l3')
+  assert.equal(medTrust.risk, 'high')
+  assert.equal(store.getEntry(medTrustId).status, 'verified')
+  const medAudit = store.listMetrics({ event: 'consolidation' }).at(-1).payload
+  assert.equal(medAudit.rule, 'trust-l3')
+  assert.equal(medAudit.verified_by, 'model:l3')
+  assert.equal(medAudit.layer, 'L3')
+  assert.equal(medAudit.author, 'cascade:L3')
+  assert.deepEqual(medAudit.risk_domains, ['medicine'])
+  assert.equal(typeof medAudit.ttl_days, 'number')
+
+  // trust_l3 не промоутит L2; trust_l2 — отдельный флаг (по умолчанию false → draft)
+  const l2Id = writeMemory(store, { kind: 'answer', title: 'Какая столица Австралии?', text: 'Канберра', sources: [{ ref: 'cascade:L2' }], author: 'cascade:L2' }, { now: () => NOW }).id
+  assert.equal(consolidateMemory(store, { entryId: l2Id, layer: 'L2', config: { trust_l3: true }, now: () => NOW }).decision, 'draft')
+  const l2Trust = consolidateMemory(store, { entryId: l2Id, layer: 'L2', config: { trust_l2: true }, now: () => NOW })
+  assert.equal(l2Trust.decision, 'verified')
+  assert.equal(l2Trust.rule, 'trust-l2')
+  assert.equal(l2Trust.verified_by, 'model:l2')
+
+  // trust_l2=true тоже покрывает high-risk
+  const l2MedId = writeMemory(store, { kind: 'answer', title: 'Какая дозировка лекарства от давления?', text: 'Дозировку подбирает врач.', sources: [{ ref: 'cascade:L2' }], author: 'cascade:L2' }, { now: () => NOW }).id
+  assert.equal(consolidateMemory(store, { entryId: l2MedId, layer: 'L2', config: { trust_l2: true }, now: () => NOW }).decision, 'verified')
+
+  // Конфликт с verified не перетирается даже при trust
+  const verifiedId = verified(store, { kind: 'answer', title: 'Сколько будет 47 × 19?', text: '893', sourcePath: 'docs/math.md' })
+  const wrongId = writeMemory(store, { kind: 'answer', title: 'Сколько будет 47 × 19?', text: '7006652', sources: [{ ref: `entry:${verifiedId}` }, { ref: 'cascade:L3' }], author: 'cascade:L3' }, { now: () => NOW }).id
+  const conflict = consolidateMemory(store, { entryId: wrongId, layer: 'L3', config: { trust_l3: true }, now: () => NOW })
+  assert.equal(conflict.decision, 'rejected')
+  assert.equal(conflict.rule, 'conflict')
+  assert.equal(store.getEntry(wrongId).status, 'draft')
+  assert.equal(store.getEntry(verifiedId).text, '893', 'verified не перетёрт')
+  assert.equal(store.getEntry(verifiedId).status, 'verified')
+
+  // Явное «запомни» остаётся human-подтверждением даже при trust
+  const humanId = writeMemory(store, { kind: 'answer', title: 'Запомни: факт', text: 'текст', sources: [{ ref: 'cascade:L3' }], author: 'cascade:L3' }, { now: () => NOW }).id
+  const human = consolidateMemory(store, { entryId: humanId, layer: 'L3', explicitRemember: true, config: { trust_l3: true }, now: () => NOW })
+  assert.equal(human.rule, 'explicit-remember')
+  assert.equal(human.verified_by, 'human')
+
+  // model:l3 нельзя протащить через verifyMemory/API без allowModelTrust
+  const directId = writeMemory(store, { kind: 'answer', title: 'Прямой', text: 'ответ', sources: [{ ref: 'cascade:L3' }], author: 'cascade:L3' }, { now: () => NOW }).id
+  assert.throws(() => verifyMemory(store, { id: directId, verified_by: 'model:l3' }), /verified_by должен/u)
+  assert.equal(verifyMemory(store, { id: directId, verified_by: 'model:l3' }, { allowModelTrust: true }).status, 'verified')
+
+  const summary = memoryStats(store, { now: NOW }).consolidation
+  assert.ok(summary.trusted >= 3, `trusted=${summary.trusted}`)
+  assert.equal(summary.by_rule['trust-l3'], 1)
+  assert.equal(summary.by_rule['trust-l2'], 2)
+})
+
 test('089: конфиг выключает правила; аудит draft/rejected; demoteMemory и сводка', (t) => {
   const store = tempStore(t)
   const verifiedId = verified(store, {})
@@ -245,6 +307,7 @@ test('089: конфиг выключает правила; аудит draft/reje
   const stats = memoryStats(store, { now: NOW })
   assert.deepEqual(stats.consolidation, {
     auto_verified: 1,
+    trusted: 0,
     draft: 2,
     rejected: 0,
     demoted: 1,

@@ -14,7 +14,7 @@
  *
  * Сервер не трогаем: БД копируется во временный каталог, сеть не нужна.
  */
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -66,6 +66,11 @@ try {
   const summaryA = memoryStats(storeA).consolidation
   check('A: аудит draft/rejected записан', summaryA.draft === decisions.draft && summaryA.rejected === decisions.rejected, JSON.stringify(summaryA))
   storeA.close()
+
+  // Отдельная копия снимка для trust-режима (до сценариев B).
+  const trustDir = join(dir, 'trust')
+  mkdirSync(trustDir, { recursive: true })
+  copyFileSync(join(dir, `${namespace}.db`), join(trustDir, `${namespace}.db`))
 
   // ---- B. Сценарии через хук на снимке ----
   let l2Calls = 0
@@ -182,8 +187,113 @@ try {
     check('B5: demote verified → draft; L1 больше не отдаёт 893 (ход в L2)', demoted.status === 'draft' && afterDemote.l2Calls === 1, `status=${store.getEntry(sourceEntry.id)?.status} l2=${afterDemote.l2Calls}`)
   }
   const summary = memoryStats(store).consolidation
-  console.log(`\nитог консолидации снимка: ${JSON.stringify(summary)}`)
+  console.log(`\nитог консолидации снимка (safe default): ${JSON.stringify(summary)}`)
   store.close()
+
+  // ---- C. trust-режим владельца: trust_l3:true и trust_l2:true ----
+  let l2Calls2 = 0
+  let l2Mode2 = 'NO_ANSWER'
+  const listeners2 = []
+  const ctx2 = {
+    on(event, handler, options) { listeners2.push({ event, handler, options }); return () => {} },
+    effect() { return () => {} },
+    get() { return undefined },
+    emit() {},
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  }
+  registerMemoryInjection(ctx2, {
+    config: {
+      db_path: trustDir,
+      namespace,
+      inject: { enabled: true, top_k: 3, token_budget: 600 },
+      search: { snippet_chars: 300 },
+      index: { autoindex: false },
+      cascade: { enabled: true },
+      consolidation: { trust_l3: true, trust_l2: true },
+      retention: { autowrite_per_turn: 10 },
+      shared: { enabled: false },
+    },
+    env: {},
+    channels: [],
+    cascadeProviders: {
+      l2: () => {
+        l2Calls2 += 1
+        return l2Mode2 === 'ANSWER' ? { answer: 'столица Австралии — Канберра', tokensSavedEstimate: 1 } : 'NO_ANSWER'
+      },
+    },
+  })
+  const pre2 = listeners2.find((item) => item.event === PRE_STEP_EVENT)
+  const assistant2 = listeners2.find((item) => item.event === 'agent/assistant-stream')
+  const llmStream2 = listeners2.find((item) => item.event === 'llm/stream')
+  let turn2 = 0
+  const askL3Trust = async (question, answer) => {
+    turn2 += 1
+    l2Calls2 = 0
+    l2Mode2 = 'NO_ANSWER'
+    await pre2.handler({
+      agent: { session: { header: { cwd: '/probe' }, events: [] } },
+      messages: [userMessage(question, turn2)],
+      turn: turn2,
+      step: 1,
+      signal: { aborted: false },
+    }, async () => ({ kind: 'enter', messages: [] }))
+    assistant2.handler({ frame: { type: 'start', attemptId: `t-${turn2}`, turn: turn2 } })
+    assistant2.handler({ frame: { type: 'chunk', attemptId: `t-${turn2}`, chunk: { type: 'text-delta', text: answer } } })
+    assistant2.handler({ frame: { type: 'end', attemptId: `t-${turn2}` } })
+    return { l2Calls: l2Calls2 }
+  }
+  const askTrust = async (question) => {
+    turn2 += 1
+    l2Calls2 = 0
+    l2Mode2 = 'ANSWER'
+    await pre2.handler({
+      agent: { session: { header: { cwd: '/probe' }, events: [] } },
+      messages: [userMessage(question, turn2)],
+      turn: turn2,
+      step: 1,
+      signal: { aborted: false },
+    }, async () => ({ kind: 'enter', messages: [] }))
+    let text = ''
+    for await (const chunk of llmStream2.handler({ messages: [userMessage(question, turn2)] }, () => { throw new Error('L3 host не должен вызываться в пробе') })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    return { l2Calls: l2Calls2, text: text.trim() }
+  }
+  const store2 = openStore({ dbPath: trustDir, namespace })
+  const catStatuses2 = store2.database.prepare("SELECT id, status FROM entries WHERE id IN (2056, 2058, 2059)").all()
+  check('C0: старые draft (2056/2058/2059) trust-режим задним числом не верифицирует', catStatuses2.length === 3 && catStatuses2.every((row) => row.status === 'draft'), JSON.stringify(catStatuses2))
+
+  // C1. trust_l3: L3-ответ (медицина, high-risk) → verified model:l3 → L1.
+  const tq1 = 'Чем лечить гастрит у кошки?'
+  await askL3Trust(tq1, 'Диета и наблюдение у ветеринара.')
+  const trusted3 = store2.database.prepare("SELECT * FROM entries WHERE title = ? AND author = 'cascade:L3' ORDER BY id DESC LIMIT 1").get(tq1)
+  const auditT3 = trusted3 === undefined ? null : store2.listMetrics({ event: 'consolidation' }).filter((row) => row.payload.id === trusted3.id).at(-1)?.payload
+  check('C1: trust_l3 → L3-ответ verified (model:l3), включая медицину', trusted3 !== undefined && trusted3.status === 'verified' && auditT3?.rule === 'trust-l3' && auditT3?.verified_by === 'model:l3' && auditT3?.risk === 'high', trusted3 === undefined ? 'записи нет' : `id=${trusted3.id} status=${trusted3.status} rule=${auditT3?.rule} by=${auditT3?.verified_by} risk=${auditT3?.risk}`)
+  const c1 = await askTrust(tq1)
+  check('C1: следующий тот же вопрос → L1 без кнопок и без L2', c1.l2Calls === 0 && c1.text === 'Диета и наблюдение у ветеринара.', `l2=${c1.l2Calls} text=${JSON.stringify(c1.text)}`)
+
+  // C2. trust_l2: L2-ответ auto-verified model:l2 → L1.
+  const tq2 = 'Какая столица Австралии?'
+  const c2 = await askTrust(tq2)
+  const trusted2 = store2.database.prepare("SELECT * FROM entries WHERE title = ? AND author = 'cascade:L2' ORDER BY id DESC LIMIT 1").get(tq2)
+  const auditT2 = trusted2 === undefined ? null : store2.listMetrics({ event: 'consolidation' }).filter((row) => row.payload.id === trusted2.id).at(-1)?.payload
+  check('C2: trust_l2 → L2-ответ verified (model:l2) и сразу L1-ответ', trusted2 !== undefined && trusted2.status === 'verified' && auditT2?.rule === 'trust-l2' && auditT2?.verified_by === 'model:l2' && c2.text === 'столица Австралии — Канберра', trusted2 === undefined ? 'записи нет' : `id=${trusted2.id} status=${trusted2.status} rule=${auditT2?.rule} by=${auditT2?.verified_by} l2=${c2.l2Calls}`)
+  const c2b = await askTrust(tq2)
+  check('C2: повторный вопрос → L1 (L2 не вызывается)', c2b.l2Calls === 0 && c2b.text === 'столица Австралии — Канберра', `l2=${c2b.l2Calls}`)
+
+  // C3. trust не перетирает verified: ложный L3-ответ → rejected/conflict.
+  const tq3 = 'Сколько получится, если умножить 47 на 19?'
+  await askL3Trust(tq3, '7006652')
+  const wrongTrust = store2.database.prepare("SELECT * FROM entries WHERE title = ? AND author = 'cascade:L3' ORDER BY id DESC LIMIT 1").get(tq3)
+  const auditConflict2 = wrongTrust === undefined ? null : store2.listMetrics({ event: 'consolidation' }).filter((row) => row.payload.id === wrongTrust.id).at(-1)?.payload
+  const verifiedStill = store2.database.prepare("SELECT * FROM entries WHERE title LIKE 'Ответь коротко на вопрос: сколько будет 47 × 19?%' AND status = 'verified'").get()
+  check('C3: конфликт при trust → rejected (conflict), проверенный 893 не перетёрт', wrongTrust !== undefined && wrongTrust.status === 'draft' && auditConflict2?.decision === 'rejected' && auditConflict2?.rule === 'conflict' && verifiedStill !== undefined && verifiedStill.text === '893', wrongTrust === undefined ? 'записи нет' : `id=${wrongTrust.id} decision=${auditConflict2?.decision} rule=${auditConflict2?.rule} verified_text=${verifiedStill?.text}`)
+  const c3 = await askTrust('Сколько будет 47 × 19?')
+  check('C3: L1 по-прежнему отдаёт 893', c3.l2Calls === 0 && c3.text === '893', `l2=${c3.l2Calls} text=${JSON.stringify(c3.text)}`)
+
+  const summaryTrust = memoryStats(store2).consolidation
+  console.log(`\nитог консолидации снимка (trust_l3+trust_l2): ${JSON.stringify(summaryTrust)}`)
+  store2.close()
   const ok = checks.every(Boolean)
   console.log(ok ? '\nPASS' : '\nFAIL')
   process.exitCode = ok ? 0 : 1
