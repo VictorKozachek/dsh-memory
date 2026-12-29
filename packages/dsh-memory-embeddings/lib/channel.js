@@ -89,7 +89,7 @@ export function createAsyncChannel({
   provider,
   model = provider.model,
   weight = 0.5,
-  batch_size = 32,
+  batch_size = 8,
   backfill = true,
   log = () => {},
 } = {}) {

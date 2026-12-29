@@ -110,7 +110,7 @@ test('конфиг: локальный RAG включён по умолчани�
     allow_download: true,
     cache_dir: '~/.dsh/memory/models',
     api_key_env: 'DSH_MEMORY_EMBEDDINGS_API_KEY',
-    batch_size: 32,
+    batch_size: 8,
     timeout_ms: 5_000,
     max_retries: 2,
     hybrid_weight: 0.1,

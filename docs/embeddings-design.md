@@ -94,7 +94,7 @@ dsh-memory-embeddings/       # опциональный, весь egress зде�
 | `allow_download` | boolean | `true` | разрешить загрузку весов в CLI/doctor; на пути хода игнорируется |
 | `cache_dir` | string | `~/.dsh/memory/models` | кэш весов, не входит в npm-пакет |
 | `api_key_env` | string | `DSH_MEMORY_EMBEDDINGS_API_KEY` | **имя** переменной с ключом, не значение |
-| `batch_size` | int | `32` | размер батча при индексации/запросе |
+| `batch_size` | int | `8` | размер батча при индексации/запросе (снижен 092: пик ONNX ~0.6 ГБ/воркер вместо ~1.6 ГБ при 32) |
 | `timeout_ms` | int | `5000` | таймаут запроса к провайдеру |
 | `max_retries` | int | `2` | повторы для API (не для локальной модели) |
 | `hybrid_weight` | number | `0.1` | вес векторного канала при взвешенном слиянии (0.1 по приёмке 034: 0.5 снижал hit-rate) |

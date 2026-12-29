@@ -15,6 +15,7 @@ import { openStore } from '../lib/store.js'
 import test from 'node:test'
 
 import {
+  buildOnnxWorkerEnv,
   checkLocalOnnxAvailability,
   createLocalOnnxProvider,
   downloadOnnxModel,
@@ -76,6 +77,70 @@ test('host не импортирует натив: embed считается в w
   assert.equal(result.dim, 2)
   const shared = process.report?.getReport?.()?.sharedObjects ?? []
   assert.ok(!shared.some((file) => /onnxruntime|libvips|sharp/iu.test(file)), `натив в host: ${shared.join(', ')}`)
+})
+
+/** Fake-home, чей pipeline сообщает полученное окружение в тексте ошибки. */
+function makeEnvProbeHome(t) {
+  const home = tempDir(t)
+  const packageDir = join(home, 'node_modules', '@xenova', 'transformers')
+  mkdirSync(packageDir, { recursive: true })
+  writeFileSync(join(packageDir, 'package.json'), JSON.stringify({
+    name: '@xenova/transformers',
+    version: '2.17.0',
+    type: 'module',
+    module: 'index.js',
+  }))
+  writeFileSync(join(packageDir, 'index.js'), `
+    export const env = {};
+    export async function pipeline() {
+      throw new Error('ENV:' + process.env.ELECTRON_RUN_AS_NODE + '|' + process.env.DSH_MEMORY_ONNX_DOWNLOAD + '|' + process.env.DSH_MEMORY_ONNX_MODEL);
+    }
+  `)
+  return home
+}
+
+test('092: buildOnnxWorkerEnv — принудительный ELECTRON_RUN_AS_NODE=1 (worker и download)', () => {
+  const worker = buildOnnxWorkerEnv({
+    env: { ELECTRON_RUN_AS_NODE: '0', PATH: '/bin', DSH_MEMORY_ONNX_DOWNLOAD: '1' },
+    home: '/h',
+    cacheDir: '/c',
+    model: 'm',
+    modelPath: '/p/model.onnx',
+  })
+  assert.equal(worker.ELECTRON_RUN_AS_NODE, '1', 'хост-окружение не должно включать запуск GUI-приложения')
+  assert.equal(worker.PATH, '/bin')
+  assert.equal(worker.DSH_MEMORY_ONNX_HOME, '/h')
+  assert.equal(worker.DSH_MEMORY_ONNX_CACHE, '/c')
+  assert.equal(worker.DSH_MEMORY_ONNX_MODEL, 'm')
+  assert.equal(worker.DSH_MEMORY_ONNX_MODEL_PATH, '/p/model.onnx')
+  assert.equal(worker.DSH_MEMORY_ONNX_DOWNLOAD, '0', 'turn-воркер никогда не скачивает')
+  const download = buildOnnxWorkerEnv({ env: {}, home: '/h', cacheDir: '/c', model: 'm', download: true })
+  assert.equal(download.ELECTRON_RUN_AS_NODE, '1')
+  assert.equal(download.DSH_MEMORY_ONNX_DOWNLOAD, '1')
+  assert.equal(download.DSH_MEMORY_ONNX_MODEL_PATH, '')
+})
+
+test('092: fork worker получает ELECTRON_RUN_AS_NODE=1 (env хоста = 0 не проходит)', async (t) => {
+  const home = makeEnvProbeHome(t)
+  const cacheDir = makeCache(t, home)
+  const provider = createLocalOnnxProvider({
+    model: MODEL,
+    home,
+    cache_dir: cacheDir,
+    timeoutMs: 2_000,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '0' },
+  })
+  t.after(() => provider.close())
+  await assert.rejects(() => provider.embed(['кот']), /ENV:1\|0\|Xenova\/test-e5/u)
+})
+
+test('092: fork download тоже получает ELECTRON_RUN_AS_NODE=1 и DOWNLOAD=1', async (t) => {
+  const home = makeEnvProbeHome(t)
+  const cacheDir = tempDir(t)
+  await assert.rejects(
+    () => downloadOnnxModel({ home, cacheDir, model: MODEL, env: {}, timeoutMs: 5_000 }),
+    /ENV:1\|1\|Xenova\/test-e5/u,
+  )
 })
 
 test('preflight в worker: нет кэша/рантайма — ошибка, без скачивания', async (t) => {
