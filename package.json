@@ -1,6 +1,6 @@
 {
   "name": "@vkozachek/dsh-memory",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Long-term project memory and token cascade for DeepSeek Harness: local RAG, verified write-back, cheap-submodel routing.",
   "type": "module",
   "main": "lib/index.js",

@@ -4,7 +4,7 @@ Long-term project memory and a token cascade for DeepSeek Harness agents.
 
 **Русская версия:** [README.md](README.md)
 
-**Version:** 0.1.2 — see [CHANGELOG.md](CHANGELOG.md).
+**Version:** 0.1.3 — see [CHANGELOG.md](CHANGELOG.md).
 
 > **Status: MVP, phase 5 and local RAG are ready.** Memory (SQLite FTS5 + lexical:
 > stemmer, trigram, synonyms), the `memory.*` tools (available to the agent via

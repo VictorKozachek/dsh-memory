@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.3
+
+- **089, доверие к памяти**: авто-консолидация draft→verified по
+  source-backed/«запомни»/консенсусу; trust-режим `trust_l2`/`trust_l3`
+  (owner opt-in) — автоматическое verified ответов L2/L3 без кнопок, включая
+  high-risk; аудит, конфликты, `memory_demote`; safe default trust выключен.
+- **090, answer-compat**: проверка типа вопроса, ключевых сущностей, чисел и
+  операторов; список симптомов больше не отвечает на диагностический вопрос,
+  «Звёздная ночь» не получает «Леонардо»; длинные цитаты вопроса не
+  перебивают короткий ответ.
+- **091, визуальная память (R&D)**: SigLIP + cosine/Hopfield/EBM/autoencoder +
+  VLM fallback; cosine — лучший, 0 false-recognition на синтетике; R&D, не
+  production.
+- **092, стабильность ONNX**: `ELECTRON_RUN_AS_NODE=1` для дочерних
+  ONNX-worker/download (не запускать второй Electron/DSH), batch_size 8 против
+  пика памяти; fallback FTS5; headless-проверка; исправлены падения
+  `onnxruntime`/`sharp` при включённых embeddings.
+- **Документация**: `docs/CONCEPT.md` — концепт проекта, слои, поток запроса,
+  доверие, экономика, границы; ссылка из README.
+- Тесты: `npm test` — 632/632 (Node 24/25).
+
 ## 0.1.2
 
 Релиз 0.1.2 (0.1.0 → 0.1.2); коммит `6d46aeb` не переписывался.
