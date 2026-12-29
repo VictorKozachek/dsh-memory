@@ -17,14 +17,14 @@
  * @param {(level: 'warn' | 'info', message: string) => void} [options.log] — лог.
  * @returns {Promise<{ embedded: number, failed: number }>} итог.
  */
-export async function backfillEmbeddings({ store, provider, model = provider.model, batch_size = 32, log = () => {} } = {}) {
+export async function backfillEmbeddings({ store, provider, model = provider.model, batch_size = 8, log = () => {} } = {}) {
   if (!store || typeof store.listEntriesWithoutEmbedding !== 'function' || typeof store.upsertEmbedding !== 'function') {
     throw new TypeError('dsh-memory-embeddings: backfill нужен открытый MemoryStore')
   }
   if (!provider || typeof provider.embed !== 'function') {
     throw new TypeError('dsh-memory-embeddings: backfill нужен провайдер с embed')
   }
-  const size = Number.isSafeInteger(batch_size) && batch_size > 0 ? batch_size : 32
+  const size = Number.isSafeInteger(batch_size) && batch_size > 0 ? batch_size : 8
   const rows = store.listEntriesWithoutEmbedding(model)
   let embedded = 0
   let failed = 0

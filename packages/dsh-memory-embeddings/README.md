@@ -26,6 +26,11 @@ DSH_MEMORY_ONNX_HOME=~/dsh-onnx-runtime dsh-memory-embeddings doctor --download 
 ```
 
 При отсутствии home/кэша — warn и FTS5; crash/timeout дочернего процесса хост не роняет.
+Worker запускается с `ELECTRON_RUN_AS_NODE=1` (в fork worker и download): иначе
+в Electron-хосте `fork` запускает полный DSH-процесс, и onnxruntime/sharp
+оказываются в процессе DeepSeek Harness (падение выглядит как падение
+приложения). Батч по умолчанию — 8 (было 32): пик ONNX-воркера ~0.5 ГБ вместо
+~1.6 ГБ на длинных записях; подробности — `docs/incident-onnx-embeddings.md`.
 `model_path` задаёт готовый локальный артефакт; `allow_download` относится к
 CLI/doctor, на ходе игнорируется.
 
@@ -41,7 +46,7 @@ dsh-memory-embeddings:
   allow_download: true         # явное согласие на первую загрузку
   cache_dir: ~/.dsh/memory/models
   api_key_env: DSH_MEMORY_EMBEDDINGS_API_KEY
-  batch_size: 32
+  batch_size: 8
   timeout_ms: 5000
   max_retries: 2
   hybrid_weight: 0.1
@@ -78,7 +83,10 @@ dsh-memory-embeddings:
   умолчанию `Xenova/multilingual-e5-small`: веса должны быть уже в `cache_dir`
   (скачивание — CLI/doctor, не на пути хода), `model_path` — готовый локальный
   артефакт. `DSH_MEMORY_NO_NETWORK=1`/`allow_download:false` без кэша — warn и
-  FTS5; ошибка/таймаут/crash дочернего процесса не роняют host.
+  FTS5; ошибка/таймаут/crash дочернего процесса не роняют host. Воркер всегда
+  стартует с `ELECTRON_RUN_AS_NODE=1` (`buildOnnxWorkerEnv`): в Electron-хосте
+  `fork` бинарника DSH иначе запускал бы второе приложение вместо Node-воркера
+  (P0 092). Батч бэкфилла по умолчанию 8 — пик ONNX-арены ниже.
 - `provider: openai-compatible` — `POST {base_url}/embeddings`; ключ читается из
   `env[api_key_env]`, в БД/логи/ошибки не попадает; ошибки редактируются.
 - `provider: ollama` — локальный Ollama (`http://127.0.0.1:11434` по умолчанию).

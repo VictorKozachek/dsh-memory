@@ -59,6 +59,34 @@ export function validateOnnxHome(home) {
 }
 
 /**
+ * Окружение дочернего ONNX-процесса (worker и download).
+ *
+ * Почему это критично (P0 092): в Electron-хосте `process.execPath` — это
+ * бинарник приложения DeepSeek Harness. `child_process.fork` без
+ * `ELECTRON_RUN_AS_NODE=1` запускает его как **второе приложение/второй DSH**,
+ * а не как Node-воркер: тогда onnxruntime/sharp грузятся в процессе
+ * «DeepSeek Harness», и падение (CPUAlloc/BFCArena/SIGTRAP) выглядит как
+ * падение приложения. Явный `ELECTRON_RUN_AS_NODE=1` гарантирует, что
+ * дочерний процесс — headless Node-воркер, даже если окружение хоста его не
+ * выставляет (переменная хоста `0` переопределяется).
+ *
+ * @param {{ env?: Record<string, string | undefined>, home: string, cacheDir: string, model: string, modelPath?: string, download?: boolean }} options — параметры.
+ * @returns {Record<string, string | undefined>} окружение для fork.
+ */
+export function buildOnnxWorkerEnv({ env = process.env, home, cacheDir, model, modelPath = '', download = false } = {}) {
+  return {
+    ...env,
+    // Всегда 1 (после ...env): это Node-воркер, а не запуск GUI-приложения.
+    ELECTRON_RUN_AS_NODE: '1',
+    DSH_MEMORY_ONNX_HOME: home,
+    DSH_MEMORY_ONNX_CACHE: cacheDir,
+    DSH_MEMORY_ONNX_MODEL: model,
+    DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
+    DSH_MEMORY_ONNX_DOWNLOAD: download ? '1' : '0',
+  }
+}
+
+/**
  * Проверить наличие рантайма/модели без импорта натива.
  *
  * @param {{ home?: string, model?: string, model_path?: string, cache_dir?: string }} options — параметры.
@@ -241,14 +269,14 @@ export function downloadOnnxModel({
     const child = fork(fileURLToPath(new URL('./onnx-worker.js', import.meta.url)), [], {
       execArgv: [],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      env: {
-        ...env,
-        DSH_MEMORY_ONNX_HOME: resolved,
-        DSH_MEMORY_ONNX_CACHE: resolvedCacheDir,
-        DSH_MEMORY_ONNX_MODEL: model,
-        DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
-        DSH_MEMORY_ONNX_DOWNLOAD: '1',
-      },
+      env: buildOnnxWorkerEnv({
+        env,
+        home: resolved,
+        cacheDir: resolvedCacheDir,
+        model,
+        modelPath,
+        download: true,
+      }),
     })
     const id = 1
     let timer
@@ -284,16 +312,10 @@ function createOnnxWorkerClient({ home, cacheDir, model, modelPath, childFactory
   const factory = childFactory ?? ((url) => fork(fileURLToPath(url), [], {
     execArgv: [],
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    env: {
-      ...env,
-      DSH_MEMORY_ONNX_HOME: home,
-      DSH_MEMORY_ONNX_CACHE: cacheDir,
-      DSH_MEMORY_ONNX_MODEL: model,
-      DSH_MEMORY_ONNX_MODEL_PATH: modelPath,
-      // Turn-child никогда не получает download-режим, даже если переменная
-      // случайно выставлена в окружении пользователя.
-      DSH_MEMORY_ONNX_DOWNLOAD: '0',
-    },
+    // Turn-child никогда не получает download-режим, даже если переменная
+    // случайно выставлена в окружении пользователя; ELECTRON_RUN_AS_NODE=1
+    // не даёт Electron-хосту превратить fork в запуск второго приложения.
+    env: buildOnnxWorkerEnv({ env, home, cacheDir, model, modelPath, download: false }),
   }))
   let worker = null
   let sequence = 0
