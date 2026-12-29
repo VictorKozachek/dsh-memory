@@ -4,6 +4,8 @@
 
 **English version:** [README.en.md](README.en.md)
 
+**Концепт проекта:** [docs/CONCEPT.md](docs/CONCEPT.md) — что это, как работает, слои и границы.
+
 **Версия:** 0.1.2 — см. [CHANGELOG.md](CHANGELOG.md).
 
 > **Статус: MVP, фаза 5 и локальный RAG готовы.** Память (SQLite FTS5 + лексика:
